@@ -16,7 +16,7 @@ public final class WorkflowDtos {
     public record CreateRequest(
             @Schema(description="Admin-only; required for admin creation. CUSTOMER submissions are rejected; customer ownership comes from JWT.") @Positive Long customerProfileId, @Positive Long liftId,
             @NotBlank @Size(max = 200) String title, String description,
-            @Size(max = 100) String issueCategory, RequestPriority priority,
+            @Size(max = 500) String issueCategory, RequestPriority priority,
             @NotNull WorkflowServiceType serviceType,
             @Size(max = 2000) String customerRemarks, LocalDate preferredVisitDate,
             @Size(max = 80) String preferredTimeSlot, @Schema(description="Admin-only input. CUSTOMER submissions are rejected.") @Size(max = 2000) String internalAdminNotes,

@@ -45,7 +45,7 @@ class RazorpayGateway implements PaymentGateway {
     }
 
     public String keyId() { return keyId; }
-    public boolean configured() { return !keyId.isBlank() && !keySecret.isBlank(); }
+    public boolean configured() { return enabled && !keyId.isBlank() && !keySecret.isBlank(); }
 
     @PostConstruct
     void validateConfiguration() {

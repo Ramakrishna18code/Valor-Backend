@@ -11,6 +11,7 @@ import static com.valor.workflow.ReassignmentDtos.*;
     @GetMapping("/technician/me/jobs/{id}/reassignment-requests") ApiResponse<PageView<View>> technicianList(@PathVariable Long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return ok(service.technicianList(id,page,size));}
     @PostMapping("/technician/me/reassignment-requests/{id}/withdraw") ApiResponse<View> withdraw(@PathVariable Long id){return ok(service.withdraw(id));}
     @GetMapping("/admin/reassignment-requests") ApiResponse<PageView<View>> adminList(@RequestParam(required=false) ReassignmentStatus status,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return ok(service.adminList(status,page,size));}
+    @GetMapping("/admin/service-requests/{id}/pending-reassignment") ApiResponse<View> pendingForService(@PathVariable Long id){return ok(service.adminPendingForService(id));}
     @GetMapping("/admin/reassignment-requests/{id}") ApiResponse<View> read(@PathVariable Long id){return ok(service.adminRead(id));}
     @PostMapping("/admin/reassignment-requests/{id}/reject") ApiResponse<View> reject(@PathVariable Long id,@Valid @RequestBody Decision input){return ok(service.reject(id,input));}
     @PostMapping("/admin/reassignment-requests/{id}/approve") ApiResponse<View> approve(@PathVariable Long id,@Valid @RequestBody Approve input){return ok(service.approve(id,input));}

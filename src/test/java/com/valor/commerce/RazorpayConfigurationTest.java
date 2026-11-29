@@ -1,6 +1,7 @@
 package com.valor.commerce;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,6 +40,15 @@ class RazorpayConfigurationTest {
         assertDoesNotThrow(gateway::validateConfiguration);
         assertThrows(CommerceException.class,
                 () -> gateway.createOrder(java.math.BigDecimal.TEN, "INR", "dev-disabled"));
+    }
+
+    @Test
+    void disabledGatewayDoesNotReportCheckoutReadyWithTestCredentials() {
+        RazorpayGateway gateway = new RazorpayGateway("rzp_test_id", "secret", "dashboard-webhook-secret",
+                "test", false, false, false, RestClient.builder(), new ObjectMapper());
+
+        assertDoesNotThrow(gateway::validateConfiguration);
+        assertFalse(gateway.configured());
     }
 
     @Test

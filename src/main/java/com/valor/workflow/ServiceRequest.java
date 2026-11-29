@@ -28,7 +28,7 @@ public class ServiceRequest extends AssetRecord {
     private String title;
     @Column(name = "description", nullable = false, columnDefinition = "TEXT")
     private String description;
-    @Column(name = "issue_category", nullable = true, length = 100)
+    @Column(name = "issue_category", nullable = true, length = 500)
     private String issueCategory;
     @Column(name = "priority", nullable = false, length = 20)
     @Enumerated(EnumType.STRING) @JdbcTypeCode(SqlTypes.VARCHAR)

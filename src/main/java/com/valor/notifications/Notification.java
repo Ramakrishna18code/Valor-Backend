@@ -34,4 +34,6 @@ public class Notification extends AssetRecord {
     private LocalDateTime readAt;
     @Column(name = "event_key", length = 180, unique = true)
     private String eventKey;
+    @Column(name = "push_processed_at")
+    private LocalDateTime pushProcessedAt;
 }

@@ -22,10 +22,13 @@ public class NotificationService {
     private final AssetIdentityAccess identities;
     private final AuditService audit;
     private final Clock clock;
+    private final NotificationPushDevices pushDevices;
     private final TransactionTemplate idempotentWrite;
     public NotificationService(NotificationRepository notifications, NotificationRecipientRepository recipients,
-            AssetIdentityAccess identities, AuditService audit, Clock clock, PlatformTransactionManager transactionManager) {
+            AssetIdentityAccess identities, AuditService audit, Clock clock, PlatformTransactionManager transactionManager,
+            NotificationPushDevices pushDevices) {
         this.notifications = notifications; this.recipients = recipients; this.identities = identities; this.audit = audit; this.clock = clock;
+        this.pushDevices = pushDevices;
         this.idempotentWrite = new TransactionTemplate(transactionManager);
         this.idempotentWrite.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -111,6 +114,36 @@ public class NotificationService {
             notifications.flush();
         }
         return view(notification);
+    }
+
+    @Transactional(readOnly = true)
+    public UnreadCount unreadCount() {
+        return new UnreadCount(notifications.unreadCount(identities.actor().getId(), now()));
+    }
+
+    public UnreadCount markAllRead() {
+        Long actorId = identities.actor().getId();
+        notifications.markAllRead(actorId, now());
+        return new UnreadCount(0);
+    }
+
+    public void registerDevice(PushDevice input) {
+        String token = input.expoToken().trim();
+        if (!token.matches("^(ExponentPushToken|ExpoPushToken)\\[[A-Za-z0-9_-]+\\]$")) {
+            throw new NotificationException(400, "Invalid push token");
+        }
+        var actor = identities.actor();
+        var device = pushDevices.findByExpoToken(token).orElseGet(NotificationPushDevice::new);
+        device.setRecipient(actor);
+        device.setExpoToken(token);
+        pushDevices.save(device);
+    }
+
+    public void unregisterDevice(PushDevice input) {
+        Long actorId = identities.actor().getId();
+        pushDevices.findByExpoToken(input.expoToken().trim()).ifPresent(device -> {
+            if (device.getRecipient().getId().equals(actorId)) pushDevices.delete(device);
+        });
     }
 
     private LocalDateTime now() { return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS); }

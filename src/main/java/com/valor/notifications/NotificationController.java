@@ -17,6 +17,24 @@ class NotificationController {
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.success("Success", service.inbox(status, page, size), 200);
     }
+    @GetMapping("/unread-count")
+    ApiResponse<UnreadCount> unreadCount() {
+        return ApiResponse.success("Success", service.unreadCount(), 200);
+    }
+    @PostMapping("/read-all")
+    ApiResponse<UnreadCount> markAllRead() {
+        return ApiResponse.success("Notifications read", service.markAllRead(), 200);
+    }
+    @PostMapping("/devices")
+    ApiResponse<Void> registerDevice(@Valid @RequestBody PushDevice input) {
+        service.registerDevice(input);
+        return ApiResponse.success("Push enabled", null, 200);
+    }
+    @PostMapping("/devices/unregister")
+    ApiResponse<Void> unregisterDevice(@Valid @RequestBody PushDevice input) {
+        service.unregisterDevice(input);
+        return ApiResponse.success("Push disabled", null, 200);
+    }
     @Operation(operationId="createNotification")
     @PostMapping
     ApiResponse<View> create(@Valid @RequestBody Create input) {

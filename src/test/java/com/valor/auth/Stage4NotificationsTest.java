@@ -263,8 +263,32 @@ class Stage4NotificationsTest {
     @Test void noUnversionedNotificationAliasOrDeletionEndpointIsMapped() {
         var notificationMappings = mappings.getHandlerMethods().entrySet().stream()
                 .filter(e -> e.getValue().getBeanType().getPackageName().equals("com.valor.notifications")).toList();
-        assertEquals(3, notificationMappings.size());
+        assertEquals(7, notificationMappings.size());
         assertTrue(notificationMappings.stream().allMatch(e -> e.getKey().getPatternValues().stream().allMatch(p -> p.startsWith("/api/v1/notifications"))));
         assertTrue(notificationMappings.stream().noneMatch(e -> e.getKey().getMethodsCondition().getMethods().contains(org.springframework.web.bind.annotation.RequestMethod.DELETE)));
+    }
+
+    @Test void unreadCountAndReadAllAreRecipientScoped() throws Exception {
+        User admin = user(Role.ADMIN), customer = user(Role.CUSTOMER), other = user(Role.CUSTOMER);
+        create(admin, customer);
+        create(admin, customer);
+        create(admin, other);
+        assertEquals(2, call(get("/api/v1/notifications/unread-count"), customer, null, 200).get("count").asInt());
+        assertEquals(1, call(get("/api/v1/notifications/unread-count"), other, null, 200).get("count").asInt());
+        call(post("/api/v1/notifications/read-all"), customer, null, 200);
+        assertEquals(0, call(get("/api/v1/notifications/unread-count"), customer, null, 200).get("count").asInt());
+        assertEquals(1, call(get("/api/v1/notifications/unread-count"), other, null, 200).get("count").asInt());
+    }
+
+    @Test void pushTokenMovesToCurrentDeviceUserAndOldOwnerCannotUnregisterIt() throws Exception {
+        User customer = user(Role.CUSTOMER), technician = user(Role.TECHNICIAN);
+        var body = Map.of("expoToken", "ExponentPushToken[exampledevice123]");
+        call(post("/api/v1/notifications/devices"), customer, body, 200);
+        assertEquals(customer.getId(), db.queryForObject("select recipient_user_id from notification_push_devices where expo_token=?", Long.class, body.get("expoToken")));
+        call(post("/api/v1/notifications/devices"), technician, body, 200);
+        call(post("/api/v1/notifications/devices/unregister"), customer, body, 200);
+        assertEquals(technician.getId(), db.queryForObject("select recipient_user_id from notification_push_devices where expo_token=?", Long.class, body.get("expoToken")));
+        call(post("/api/v1/notifications/devices/unregister"), technician, body, 200);
+        assertEquals(0, db.queryForObject("select count(*) from notification_push_devices where expo_token=?", Integer.class, body.get("expoToken")));
     }
 }

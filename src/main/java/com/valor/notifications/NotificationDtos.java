@@ -23,4 +23,6 @@ public final class NotificationDtos {
             LocalDateTime sentAt, LocalDateTime readAt, LocalDateTime createdAt, LocalDateTime updatedAt) {}
     @Schema(name="NotificationPageResponse")
     public record PageView(List<View> items, int page, int size, long totalElements, int totalPages) {}
+    public record UnreadCount(long count) {}
+    public record PushDevice(@NotBlank @Size(max = 255) String expoToken) {}
 }

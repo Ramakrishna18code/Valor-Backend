@@ -45,6 +45,14 @@ class TechnicianReassignmentTest {
         return new Fixture(admin,superAdmin,customer,t.getUser(),t,request);
     }
     private String base(Fixture f){return "/api/v1/service-requests/"+f.requestId();}
+    @Test void adminReadsPendingReassignmentForOneServiceRequest() throws Exception {
+        Fixture f=fixture(); assign(f,f.profile().getId());
+        String path="/api/v1/admin/service-requests/"+f.requestId()+"/pending-reassignment";
+        assertTrue(call(get(path),f.admin(),null,200).isNull());
+        long reassignmentId=request(f,f.technician(),valid(),200);
+        assertEquals(reassignmentId,call(get(path),f.admin(),null,200).get("id").asLong());
+        call(get(path),f.customer(),null,403);
+    }
     private long assign(Fixture f,long profileId) throws Exception { return call(post(base(f)+"/assignments"),f.admin(),Map.of("technicianProfileId",profileId,"notes","Initial"),200).at("/activeAssignment/id").asLong(); }
     private long request(Fixture f,User actor,Object body,int expected) throws Exception { return call(post("/api/v1/technician/me/jobs/"+f.requestId()+"/reassignment-requests"),actor,body,expected).path("id").asLong(); }
     private Map<String,Object> valid(){return Map.of("reasonCode","WORKLOAD","reasonExplanation","I cannot safely continue this job during the current shift.");}
