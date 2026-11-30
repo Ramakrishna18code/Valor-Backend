@@ -105,7 +105,7 @@ class AuthConfig {
                         .requestMatchers("/api/v1/admin/payments/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/company-cash/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/finance-workflow/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
-                        .requestMatchers("/api/v1/admin/reassignment-requests", "/api/v1/admin/reassignment-requests/**", "/api/v1/admin/service-requests/*/assignment-history").hasAnyRole("ADMIN", "SUPER_ADMIN")
+                        .requestMatchers("/api/v1/admin/reassignment-requests", "/api/v1/admin/reassignment-requests/**", "/api/v1/admin/service-requests/*/assignment-history", "/api/v1/admin/service-requests/*/pending-reassignment", "/api/v1/admin/service-requests/*/feedback").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/amc-contracts/*/entitlements", "/api/v1/admin/service-requests/*/coverage-decisions").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/quotations/**", "/api/v1/admin/service-requests/*/quotation-drafts").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
@@ -132,6 +132,7 @@ class AuthConfig {
                         .requestMatchers("/api/v1/service-requests/*/assignments/*/accept").hasRole("TECHNICIAN")
                         .requestMatchers("/api/v1/service-requests/*/assignments").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/service-requests/*/status").hasAnyRole("ADMIN", "SUPER_ADMIN", "TECHNICIAN", "CUSTOMER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/service-requests/*/feedback").hasAnyRole("CUSTOMER", "ADMIN", "SUPER_ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/amc-contracts")
                                 .hasAnyRole("ADMIN", "SUPER_ADMIN", "CUSTOMER")
                         .requestMatchers("/api/v1/buildings", "/api/v1/buildings/**",

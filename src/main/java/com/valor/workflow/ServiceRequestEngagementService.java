@@ -103,6 +103,10 @@ class ServiceRequestEngagementService {
     @Transactional(readOnly = true)
     FeedbackView ownFeedback(Long requestId) {
         User actor = identities.actor();
+        if (actor.getRole() == Role.ADMIN || actor.getRole() == Role.SUPER_ADMIN) {
+            authorizedRead(requestId, actor);
+            return feedback.findByRequestId(requestId).map(this::view).orElse(null);
+        }
         CustomerProfile customer = profiles.customer(actor);
         ServiceRequest request = requests.findById(requestId).orElseThrow(ServiceRequestEngagementService::missing);
         if (!request.getCustomer().getId().equals(customer.getId())) throw denied();

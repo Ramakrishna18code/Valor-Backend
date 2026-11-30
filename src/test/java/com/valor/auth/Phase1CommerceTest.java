@@ -509,7 +509,7 @@ class Phase1CommerceTest {
                 rejectFixture.admin(), Map.of("reason", "No capacity"), 200).get("status").asText());
     }
 
-    @Test void feedbackReadFollowsCustomerOnlyContract() throws Exception {
+    @Test void feedbackReadAllowsTheOwningCustomerAndAdmin() throws Exception {
         Fixture f = fixture(), other = fixture();
         call(post("/api/v1/service-requests/" + f.requestId() + "/assignments"), f.admin(), Map.of("technicianProfileId", f.technicianId()), 200);
         call(post("/api/v1/service-requests/" + f.requestId() + "/assignments/" + call(get("/api/v1/service-requests/" + f.requestId()), f.admin(), null, 200).at("/activeAssignment/id").asLong() + "/accept"), f.technician(), null, 200);
@@ -529,7 +529,7 @@ class Phase1CommerceTest {
         assertEquals(5, feedback.get("rating").asInt());
         assertEquals("Good work", call(get("/api/v1/service-requests/" + f.requestId() + "/feedback"), f.customer(), null, 200).get("comment").asText());
         call(get("/api/v1/service-requests/" + f.requestId() + "/feedback"), other.customer(), null, 403);
-        call(get("/api/v1/service-requests/" + f.requestId() + "/feedback"), f.admin(), null, 403);
+        assertEquals(5, call(get("/api/v1/service-requests/" + f.requestId() + "/feedback"), f.admin(), null, 200).get("rating").asInt());
         mvc.perform(get("/api/v1/service-requests/" + f.requestId() + "/feedback")).andExpect(status().isUnauthorized());
     }
 

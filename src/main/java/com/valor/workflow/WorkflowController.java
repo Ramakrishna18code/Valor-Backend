@@ -72,6 +72,9 @@ class WorkflowController {
     @Operation(operationId="serviceRequestFeedbackRead")
     @GetMapping("/service-requests/{id}/feedback")
     ApiResponse<FeedbackView> feedback(@PathVariable Long id) { return ok(engagement.ownFeedback(id)); }
+    @Operation(operationId="adminServiceRequestFeedbackRead")
+    @GetMapping("/admin/service-requests/{id}/feedback")
+    ApiResponse<FeedbackView> adminFeedback(@PathVariable Long id) { return ok(engagement.ownFeedback(id)); }
     @Operation(operationId="serviceRequestFeedbackSubmit")
     @PutMapping("/service-requests/{id}/feedback")
     ApiResponse<FeedbackView> feedback(@PathVariable Long id, @Valid @RequestBody FeedbackWrite input) { return ok(engagement.upsertFeedback(id, input)); }
