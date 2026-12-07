@@ -112,7 +112,7 @@ public class CustomerController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<CustomerProfileResponse>> updateCustomer(@PathVariable Long id,
                                                                                  @Valid @RequestBody CustomerProfileUpdateDto request,
-                                                                                 Authentication authentication) {
+                                                                                   Authentication authentication) {
         requireCustomerAccess(id, authentication);
         Customer customer = customerService.updateProfile(id, request);
         return ResponseEntity.ok(ApiResponse.success("Customer updated successfully", CustomerProfileResponse.from(customer), HttpStatus.OK.value()));

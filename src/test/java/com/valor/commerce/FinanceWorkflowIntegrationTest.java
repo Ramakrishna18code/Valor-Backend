@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -61,6 +62,16 @@ class FinanceWorkflowIntegrationTest {
     private MockMultipartFile pdf(){return new MockMultipartFile("file","evidence.pdf","application/pdf","%PDF-1.4 test evidence bytes".getBytes(java.nio.charset.StandardCharsets.US_ASCII));}
     private void complete(){a.db.update("UPDATE service_requests SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id=?",job);a.db.update("UPDATE technician_assignments SET status='COMPLETED' WHERE id=?",assignment);a.db.update("INSERT INTO service_reports(service_request_id,assignment_id,reported_by_user_id,diagnosis,work_performed,testing_result) VALUES(?,?,?,'Diagnosis','Repair','Passed')",job,assignment,technician.getId());}
     private long paidInvoice(){long invoice=a.insert("INSERT INTO invoices(customer_id,service_request_id,created_by_user_id,description,subtotal,tax_amount,total_amount,currency,status,issued_date,created_at,updated_at) VALUES(?,?,?,'Repair',1000,0,1000,'INR','PAID',CURRENT_DATE,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,job,admin.getId());a.db.update("INSERT INTO payment_records(customer_id,service_request_id,invoice_id,created_by_user_id,amount,currency,purpose,status,created_at,updated_at) VALUES(?,?,?,?,1000,'INR','INVOICE','SUCCEEDED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,job,invoice,admin.getId());return invoice;}
+    @Test void servicePaymentsAreFilteredWithoutChangingTheFinanceList(){
+        long invoice=paidInvoice();
+        long invoiceOnly=a.insert("INSERT INTO payment_records(customer_id,invoice_id,created_by_user_id,amount,currency,purpose,status,created_at,updated_at) VALUES(?,?,?,200,'INR','INVOICE','SUCCEEDED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,invoice,admin.getId());
+        long unrelated=a.insert("INSERT INTO payment_records(customer_id,created_by_user_id,amount,currency,purpose,status,created_at,updated_at) VALUES(?,?,50,'INR','WALLET_TOP_UP','SUCCEEDED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,admin.getId());
+        var scoped=commerce.payments(PageRequest.of(0,10),job);
+        assertEquals(2,scoped.totalElements());
+        assertTrue(scoped.items().stream().anyMatch(row->row.id()==invoiceOnly));
+        assertTrue(scoped.items().stream().noneMatch(row->row.id()==unrelated));
+        assertEquals(3,commerce.payments(PageRequest.of(0,10),null).totalElements());
+    }
     private long readyCommission(long invoice){var existing=a.rows("SELECT * FROM commission_rule_versions WHERE service_type='BREAKDOWN' AND status='APPROVED' AND basis_type='NET_LABOUR_PERCENT' AND percentage_rate=10 AND effective_from<=CURRENT_DATE AND (effective_until IS NULL OR effective_until>=CURRENT_DATE)");var rule=existing.isEmpty()?finance.rule(new TechnicianFinanceService.Rule("BREAKDOWN","NET_LABOUR_PERCENT",amount("10"),null,LocalDate.now().minusDays(1),null)):existing.get(0);if(existing.isEmpty())finance.approveRule(id(rule));finance.basis(new TechnicianFinanceService.Basis(invoice,amount("800.00"),"Approved labour excludes parts and tax"));var c=finance.accrue(new TechnicianFinanceService.Accrue(tech,job,invoice,id(rule),"repair-1",amount("800.00"),"Completion and payment verified"));finance.decideCommission(id(c),new TechnicianFinanceService.Decision(true,"Checked completion evidence"));return id(c);}
 
     @Test void financeSummarySubtractsConfirmedPartialPaymentsFromAmountDue(){
@@ -68,6 +79,44 @@ class FinanceWorkflowIntegrationTest {
         a.db.update("INSERT INTO payment_records(customer_id,service_request_id,invoice_id,created_by_user_id,amount,currency,purpose,status,created_at,updated_at) VALUES(?,?,?,?,200,'INR','INVOICE','SUCCEEDED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,job,invoice,admin.getId());
         @SuppressWarnings("unchecked") var summary=(Map<String,Object>)jobs.view(job).get("billingSummary");
         assertEquals(0,amount("800.00").compareTo((BigDecimal)summary.get("amountDue")));
+    }
+
+    @Test void amcCoveredVisitPersistsAtZeroAndInvoiceChargesOnlyExcludedLabour(){
+        long lift=((Number)a.one("SELECT lift_id FROM service_requests WHERE id=?",job).get("liftId")).longValue();
+        long contract=a.insert("INSERT INTO amc_contracts(lift_id,amc_number,plan,start_date,end_date,status) VALUES(?,?,?, ?,?,'ACTIVE')",
+                lift,UUID.randomUUID().toString(),"Standard",LocalDate.now().minusDays(1),LocalDate.now().plusDays(10));
+        coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","VISIT",true,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Included"));
+        coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","LABOUR",false,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Outside plan"));
+        var quote=quotations.createForServiceRequest(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(
+                new ServiceQuotationDtos.LineItemCreate("STANDARD_BREAKDOWN_CALLOUT",null,1,null,"VISIT"),
+                new ServiceQuotationDtos.LineItemCreate("REPAIRS",null,1,null,"LABOUR"))));
+        assertEquals(0,amount("1800.00").compareTo(quote.totalAmount()));
+        assertEquals(0,BigDecimal.ZERO.compareTo((BigDecimal)a.one("SELECT line_amount FROM service_quotation_items WHERE quotation_id=? AND pricing_code='STANDARD_BREAKDOWN_CALLOUT'",quote.id()).get("lineAmount")));
+        actor.set(customer);
+        var accepted=quotations.decide(quote.id(),new ServiceQuotationDtos.Decision(ServiceQuotationDtos.ServiceQuotationDecision.ACCEPT));
+        assertEquals(0,BigDecimal.ZERO.compareTo((BigDecimal)a.one("SELECT line_amount FROM invoice_line_items WHERE invoice_id=? AND pricing_code='STANDARD_BREAKDOWN_CALLOUT'",accepted.invoiceId()).get("lineAmount")));
+        assertEquals(0,amount("1800.00").compareTo(accepted.totalAmount()));
+    }
+
+    @Test void automaticCoverageAssessmentRecordsAllScopesAndRefreshesOnlyChangedTerms(){
+        long lift=((Number)a.one("SELECT lift_id FROM service_requests WHERE id=?",job).get("liftId")).longValue();
+        long contract=a.insert("INSERT INTO amc_contracts(lift_id,amc_number,plan,start_date,end_date,status) VALUES(?,?,?, ?,?,'ACTIVE')",
+                lift,UUID.randomUUID().toString(),"Standard",LocalDate.now().minusDays(1),LocalDate.now().plusDays(10));
+        for(String scope:List.of("VISIT","LABOUR","PARTS"))
+            coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN",scope,!"LABOUR".equals(scope),LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Plan term"));
+        var plan=coverage.planForRequest(job);
+        assertEquals(contract,((Number)((Map<?,?>)plan.get("contract")).get("id")).longValue());
+        assertEquals(3,((List<?>)plan.get("terms")).size());
+        var first=coverage.assessForQuotation(job);
+        assertEquals(3,first.size());
+        assertEquals("COVERED",first.stream().filter(row->"VISIT".equals(row.get("scope"))).findFirst().orElseThrow().get("outcome"));
+        assertEquals("EXCLUDED",first.stream().filter(row->"LABOUR".equals(row.get("scope"))).findFirst().orElseThrow().get("outcome"));
+        coverage.assessForQuotation(job);
+        assertEquals(3,a.count("SELECT COUNT(*) FROM service_request_coverage_decisions WHERE service_request_id=?",job));
+        coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","LABOUR",true,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Updated plan term"));
+        var changed=coverage.assessForQuotation(job);
+        assertEquals("COVERED",changed.stream().filter(row->"LABOUR".equals(row.get("scope"))).findFirst().orElseThrow().get("outcome"));
+        assertEquals(4,a.count("SELECT COUNT(*) FROM service_request_coverage_decisions WHERE service_request_id=?",job));
     }
 
     @Test void completedFullyCoveredAmcJobHasExplicitZeroChargeOnlyWhileLatestScopesAreCovered(){
@@ -102,19 +151,17 @@ class FinanceWorkflowIntegrationTest {
         assertEquals("EXCLUDED",coverage.preview(lift,"BREAKDOWN","VISIT",LocalDate.now()).get("outcome"));
     }
 
-    @Test void coveredAmcWorkCannotBeReleasedAsAPaidQuotation(){
+    @Test void coveredAmcWorkCannotBeQuotedAsPaid(){
         long lift=((Number)a.one("SELECT lift_id FROM service_requests WHERE id=?",job).get("liftId")).longValue();
         long contract=a.insert("INSERT INTO amc_contracts(lift_id,amc_number,plan,start_date,end_date,status) VALUES(?,?,?, ?,?,'ACTIVE')",lift,UUID.randomUUID().toString(),"Standard",LocalDate.now().minusDays(1),LocalDate.now().plusDays(10));
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","VISIT",true,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Visit included"));
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","LABOUR",false,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Labour charged separately"));
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","PARTS",false,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Parts charged separately"));
         coverage.capture(job,"VISIT",LocalDate.now());
-        var visit=quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("STANDARD_BREAKDOWN_CALLOUT",null,1,null,"VISIT"))));
-        assertThrows(CommerceException.class,()->quotations.release(visit.id()));
-        var missingScope=quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null))));
-        assertThrows(CommerceException.class,()->quotations.release(missingScope.id()));
-        var wrongScope=quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null,"VISIT"))));
-        assertThrows(CommerceException.class,()->quotations.release(wrongScope.id()));
+        CommerceException coveredWork=assertThrows(CommerceException.class,()->quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("STANDARD_BREAKDOWN_CALLOUT",null,1,null,"VISIT")))));
+        assertTrue(coveredWork.getMessage().contains("no customer charge"));
+        assertThrows(CommerceException.class,()->quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null)))));
+        assertThrows(CommerceException.class,()->quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null,"VISIT")))));
         var parts=quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null,"PARTS"))));
         assertEquals("RELEASED",quotations.release(parts.id()).releaseStatus());
         assertEquals("EXCLUDED",coverage.decisions(job).stream().filter(d->"PARTS".equals(d.get("scope"))).findFirst().orElseThrow().get("outcome"));
@@ -130,8 +177,7 @@ class FinanceWorkflowIntegrationTest {
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","LABOUR",true,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Labour included"));
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","PARTS",false,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Parts charged separately"));
         coverage.capture(job,"VISIT",LocalDate.now());
-        var quote=quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null,"PARTS"))));
-        CommerceException error=assertThrows(CommerceException.class,()->quotations.release(quote.id()));
+        CommerceException error=assertThrows(CommerceException.class,()->quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null,"PARTS")))));
         assertTrue(error.getMessage().contains("labour and parts coverage"));
         assertEquals("COVERED",coverage.decisions(job).stream().filter(d->"LABOUR".equals(d.get("scope"))).findFirst().orElseThrow().get("outcome"));
     }

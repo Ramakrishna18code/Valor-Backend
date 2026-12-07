@@ -1,5 +1,11 @@
 package com.valor.pincode;
-import com.valor.auth.AssetIdentityAccess; import com.valor.response.ApiResponse; import io.swagger.v3.oas.annotations.Operation; import java.util.*; import java.util.regex.Pattern; import org.springframework.web.bind.annotation.*;
+import com.valor.auth.AssetIdentityAccess;
+import com.valor.response.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import java.util.*;
+import java.util.regex.Pattern;
+ import org.springframework.web.bind.annotation.*;
+
 @RestController @RequestMapping("/api/v1/locations/pincodes") class PincodeController {
  private static final Pattern PIN=Pattern.compile("^[1-9][0-9]{5}$"); private final PincodeLookupClient pincodes; private final AssetIdentityAccess identities;
  PincodeController(PincodeLookupClient pincodes,AssetIdentityAccess identities){this.pincodes=pincodes;this.identities=identities;}

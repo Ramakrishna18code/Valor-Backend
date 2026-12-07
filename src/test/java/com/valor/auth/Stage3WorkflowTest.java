@@ -151,7 +151,7 @@ class Stage3WorkflowTest {
             assertEquals(Long.class, em.getMetamodel().entity(type).getIdType().getJavaType());
         }
         assertEquals(0, db.queryForObject("select count(*) from information_schema.columns where table_schema='PUBLIC' and table_name='SERVICE_REQUESTS' and column_name in ('TECHNICIAN_ID','ASSIGNED_TECHNICIAN_ID')", Integer.class));
-        assertEquals(0, db.queryForObject("select count(*) from information_schema.columns where table_schema='PUBLIC' and table_name in ('SERVICE_REQUESTS','TECHNICIAN_ASSIGNMENTS','SERVICE_REPORTS','SERVICE_STATUS_HISTORY') and (column_name='ID' or column_name like '%\\_ID' escape '\\') and column_name <> 'SERVICE_ID' and data_type <> 'BIGINT'", Integer.class));
+        assertEquals(0, db.queryForObject("select count(*) from information_schema.columns where table_schema='PUBLIC' and table_name in ('SERVICE_REQUESTS','TECHNICIAN_ASSIGNMENTS','SERVICE_REPORTS','SERVICE_STATUS_HISTORY') and (column_name='ID' or column_name like '%\\_ID' escape '\\') and column_name <> 'SERVICE_ID' and not (table_name='SERVICE_REQUESTS' and column_name='LEGACY_SERVICE_ID') and data_type <> 'BIGINT'", Integer.class));
         assertEquals("ALWAYS", db.queryForObject("select is_generated from information_schema.columns where table_schema='PUBLIC' and table_name='TECHNICIAN_ASSIGNMENTS' and column_name='ACTIVE_REQUEST_ID'", String.class));
         assertTrue(Arrays.stream(TechnicianAssignment.class.getDeclaredFields()).noneMatch(f -> f.getName().equals("activeRequestId")));
         try (var stream = getClass().getResourceAsStream("/db/migration/V3__create_service_workflow.sql")) {

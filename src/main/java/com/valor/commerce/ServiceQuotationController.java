@@ -40,8 +40,9 @@ class ServiceQuotationController {
     @GetMapping("/admin/quotations")
     ApiResponse<CommerceDtos.PageView<View>> adminQuotations(
             @RequestParam(required = false) ServiceQuotationStatus status,
+            @RequestParam(required = false) Long serviceRequestId,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ApiResponse.success("Admin quotations", service.adminQuotations(status, pageable), 200);
+        return ApiResponse.success("Admin quotations", service.adminQuotations(status, serviceRequestId, pageable), 200);
     }
 
     @GetMapping("/technician/me/jobs/{serviceRequestId}/quotations")
@@ -69,7 +70,8 @@ class ServiceQuotationController {
     ApiResponse<View> plan(@PathVariable Long id,@Valid @RequestBody Plan input){return ApiResponse.success("Quotation payment plan",service.plan(id,input),200);}
     @GetMapping(value="/customers/me/quotations/{id}/document.pdf",produces="application/pdf")
     org.springframework.http.ResponseEntity<byte[]> quotationPdf(@PathVariable Long id){var row=service.customerQuotation(id);String text="VALOR LIFT SERVICES\nQuotation "+row.quotationNumber()+" v"+row.versionNumber()+"\n"+row.description()+"\n";
-        for(var item:row.items())text+=item.description()+" | "+item.quantity()+" x "+item.unitAmount()+" = "+item.lineAmount()+"\n";
+        for(var item:row.items())text+=item.description()+" | "+item.quantity()+" x "+item.unitAmount()+" = "+item.lineAmount()
+                +(item.lineAmount().compareTo(item.unitAmount().multiply(java.math.BigDecimal.valueOf(item.quantity())))<0?" (AMC included)":"")+"\n";
         text+="Total "+row.currency()+" "+row.totalAmount()+"\nStatus "+row.status()+"\n"+(row.revisionReason()==null?"":row.revisionReason());
         return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_PDF).header("Content-Disposition","attachment; filename=quotation-"+id+".pdf").body(CommerceService.minimalPdf(text));}
 }

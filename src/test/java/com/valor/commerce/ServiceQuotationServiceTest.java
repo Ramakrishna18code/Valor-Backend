@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import static com.valor.commerce.ServiceQuotationDtos.Create;
 
@@ -46,6 +48,19 @@ class ServiceQuotationServiceTest {
         request = mock(ServiceRequest.class);
         lenient().when(request.getStatus()).thenReturn(RequestStatus.PENDING);
         lenient().when(requests.lockForQuotation(42L)).thenReturn(Optional.of(request));
+    }
+
+    @Test
+    void adminQuotationHistoryQueriesOnlyTheSelectedServiceRequest() {
+        var page = PageRequest.of(0, 20);
+        when(quotations.findByServiceRequestId(eq(42L), any())).thenReturn(Page.empty());
+
+        var result = service.adminQuotations(null, 42L, page);
+
+        verify(identities).requireAdmin();
+        verify(quotations).findByServiceRequestId(eq(42L), any());
+        verify(quotations, never()).findAll(any(PageRequest.class));
+        org.junit.jupiter.api.Assertions.assertTrue(result.items().isEmpty());
     }
 
     @Test
@@ -107,6 +122,40 @@ class ServiceQuotationServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("1998.00"), result.items().get(0).lineAmount());
         org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("2500.00"), result.items().get(1).lineAmount());
         verify(audit).record(eq("SERVICE_QUOTATION_ISSUED"), eq("SERVICE_QUOTATION"), eq(12L), contains("4498.00"));
+    }
+
+    @Test
+    void amcCoveredVisitIsRemovedFromCustomerTotalWhileOutsideLabourIsCharged() {
+        var access = mock(FinanceAccess.class);
+        var coverage = mock(AmcCoverageService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "finance", access);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "coverage", coverage);
+        var date = java.time.LocalDate.now();
+        when(access.one(anyString(), any(Object[].class))).thenReturn(java.util.Map.of("liftId", 8L, "preferredVisitDate", date));
+        when(access.rows(anyString(), any(Object[].class))).thenReturn(java.util.List.of());
+        when(access.count(anyString(), any(Object[].class))).thenReturn(1L);
+        when(coverage.capture(42L, "VISIT", date)).thenReturn(java.util.Map.of("outcome", "COVERED"));
+        when(coverage.capture(42L, "LABOUR", date)).thenReturn(java.util.Map.of("outcome", "EXCLUDED"));
+        var visit = new PricingCatalogue.Item("VISIT", "EMERGENCY_SERVICE", "Service visit", "Visit", PricingCatalogue.PricingType.FIXED,
+                "PER_JOB", null, null, null, new BigDecimal("2000.00"), null, null, false, "APPROVED");
+        var labour = new PricingCatalogue.Item("LABOUR", "ONE_TIME_SERVICE", "Repair labour", "Labour", PricingCatalogue.PricingType.FIXED,
+                "PER_JOB", null, null, null, new BigDecimal("900.00"), null, null, false, "APPROVED");
+        when(catalogue.findByCode("VISIT")).thenReturn(Optional.of(visit));
+        when(catalogue.findByCode("LABOUR")).thenReturn(Optional.of(labour));
+        when(catalogue.approvedForFinancialUse(visit)).thenReturn(true);
+        when(catalogue.approvedForFinancialUse(labour)).thenReturn(true);
+        when(quotations.saveAndFlush(any(ServiceQuotation.class))).thenAnswer(invocation -> {
+            ServiceQuotation row = invocation.getArgument(0); row.setId(30L); return row;
+        });
+        when(request.getId()).thenReturn(42L);
+
+        var result = service.draft(42L, new Create(null, null, null, BigDecimal.ZERO, "INR", null,
+                java.util.List.of(new ServiceQuotationDtos.LineItemCreate("VISIT", null, 1, null, "VISIT"),
+                        new ServiceQuotationDtos.LineItemCreate("LABOUR", null, 2, null, "LABOUR"))));
+
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("1800.00"), result.totalAmount());
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("0.00"), result.items().get(0).lineAmount());
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("1800.00"), result.items().get(1).lineAmount());
     }
 
     @Test

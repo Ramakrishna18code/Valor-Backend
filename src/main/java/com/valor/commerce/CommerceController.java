@@ -18,7 +18,8 @@ class CommerceController {
     CommerceController(CommerceService service) { this.service = service; }
 
     @GetMapping("/payments")
-    ApiResponse<PageView<PaymentView>> payments(@PageableDefault(size = 20) Pageable page) { return ok(service.payments(page)); }
+    ApiResponse<PageView<PaymentView>> payments(@PageableDefault(size = 20) Pageable page,
+            @RequestParam(required = false) Long serviceRequestId) { return ok(service.payments(page, serviceRequestId)); }
     @GetMapping("/wallet")
     ApiResponse<WalletView> wallet() { return ok(service.wallet()); }
     @GetMapping("/wallet/transactions")
@@ -84,6 +85,8 @@ class CommerceController {
 
     @GetMapping("/invoices")
     ApiResponse<PageView<InvoiceView>> invoices(@PageableDefault(size = 20) Pageable page) { return ok(service.invoices(page)); }
+    @GetMapping("/admin/service-bills")
+    ApiResponse<PageView<InvoiceView>> serviceBills(@PageableDefault(size = 20) Pageable page) { return ok(service.serviceBills(page)); }
     @PostMapping("/invoices")
     ApiResponse<InvoiceView> createInvoice(@Valid @RequestBody InvoiceCreate input) { return ok(service.createInvoice(input)); }
     @GetMapping("/invoices/{id}")
@@ -98,7 +101,8 @@ class CommerceController {
     ApiResponse<InvoiceView> invoiceStatus(@PathVariable Long id, @Valid @RequestBody InvoiceStatusUpdate input) { return ok(service.updateInvoiceStatus(id, input)); }
 
     @GetMapping("/support-tickets")
-    ApiResponse<PageView<SupportTicketView>> tickets(@PageableDefault(size = 20) Pageable page) { return ok(service.tickets(page)); }
+    ApiResponse<PageView<SupportTicketView>> tickets(@PageableDefault(size = 20) Pageable page,
+            @RequestParam(required = false) Long serviceRequestId) { return ok(service.tickets(page, serviceRequestId)); }
     @PostMapping("/support-tickets")
     ApiResponse<SupportTicketView> createTicket(@Valid @RequestBody SupportTicketCreate input) { return ok(service.createTicket(input)); }
     @GetMapping("/support-tickets/{id}")

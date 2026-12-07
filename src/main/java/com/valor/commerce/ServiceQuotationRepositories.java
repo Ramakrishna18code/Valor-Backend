@@ -19,6 +19,9 @@ interface ServiceQuotationRepository extends JpaRepository<ServiceQuotation, Lon
 
     Page<ServiceQuotation> findByStatus(ServiceQuotationStatus status, Pageable pageable);
 
+    Page<ServiceQuotation> findByServiceRequestId(Long serviceRequestId, Pageable pageable);
+    Page<ServiceQuotation> findByServiceRequestIdAndStatus(Long serviceRequestId, ServiceQuotationStatus status, Pageable pageable);
+
     boolean existsByServiceRequestIdAndStatus(Long serviceRequestId, ServiceQuotationStatus status);
 
     @Query("select q from ServiceQuotation q where q.id = :id and q.customer.user.id = :userId and q.releaseStatus = 'RELEASED'")

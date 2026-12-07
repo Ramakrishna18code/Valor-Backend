@@ -417,8 +417,15 @@ class Phase1CommerceTest {
         JsonNode updated = call(put("/api/v1/support-tickets/" + ticket + "/status"), f.admin(),
                 Map.of("status", "IN_PROGRESS", "adminNotes", "Assigned"), 200);
         assertEquals("IN_PROGRESS", updated.get("status").asText());
-        call(post("/api/v1/support-tickets"), f.technician(), Map.of("serviceRequestId", f.requestId(),
-                "subject", "Technician issue", "description", "Tool issue"), 200);
+        long technicianTicket = call(post("/api/v1/support-tickets"), f.technician(), Map.of("serviceRequestId", f.requestId(),
+                "subject", "Technician issue", "description", "Tool issue"), 200).get("id").asLong();
+        JsonNode adminTickets = call(get("/api/v1/support-tickets?serviceRequestId=" + f.requestId()), f.admin(), null, 200).get("items");
+        assertTrue(adminTickets.findValuesAsText("id").contains(String.valueOf(ticket)));
+        assertTrue(adminTickets.findValuesAsText("id").contains(String.valueOf(technicianTicket)));
+        for (JsonNode item : adminTickets) assertEquals(f.requestId(), item.get("serviceRequestId").asLong());
+        JsonNode customerTickets = call(get("/api/v1/support-tickets?serviceRequestId=" + f.requestId()), f.customer(), null, 200).get("items");
+        assertTrue(customerTickets.findValuesAsText("id").contains(String.valueOf(ticket)));
+        assertFalse(customerTickets.findValuesAsText("id").contains(String.valueOf(technicianTicket)));
     }
 
     @Test void customerAmcRenewalRequiresQuoteAndSuccessfulPaymentBeforeApplyingRenewal() throws Exception {

@@ -102,10 +102,13 @@ class CommerceService {
         this.encoder = encoder; this.clock = clock;
     }
 
-    PageView<PaymentView> payments(Pageable page) {
+    PageView<PaymentView> payments(Pageable page, Long serviceRequestId) {
         User actor = identities.actor();
         if (!isCustomer(actor) && !isAdmin(actor)) throw denied();
-        Page<PaymentRecord> rows = isCustomer(actor) ? payments.findByCustomerId(customer(actor).getId(), page) : payments.findAll(page);
+        if (serviceRequestId != null && serviceRequestId <= 0) throw new CommerceException(400, "Invalid service request ID");
+        Page<PaymentRecord> rows = isCustomer(actor)
+                ? serviceRequestId == null ? payments.findByCustomerId(customer(actor).getId(), page) : payments.findForCustomerServiceRequest(customer(actor).getId(), serviceRequestId, page)
+                : serviceRequestId == null ? payments.findAll(page) : payments.findForServiceRequest(serviceRequestId, page);
         return page(rows.map(this::view));
     }
     PaymentView payment(Long id) { return view(authorized(payments.findById(id).orElseThrow(() -> missing("Payment")))); }
@@ -773,7 +776,8 @@ class CommerceService {
                 "Due: " + (invoice.getDueDate() == null ? "Not provided" : invoice.getDueDate())));
         invoice.getItems().forEach(item -> invoiceLines.add("Item: " + item.getDescription() + " | "
                 + item.getQuantity() + " x " + item.getUnitAmount() + " = " + item.getLineAmount() + " "
-                + invoice.getCurrency()));
+                + invoice.getCurrency() + (item.getLineAmount().compareTo(item.getUnitAmount().multiply(BigDecimal.valueOf(item.getQuantity()))) < 0
+                ? " (AMC included)" : "")));
         invoiceLines.add("Subtotal: " + invoice.getSubtotal() + " " + invoice.getCurrency());
         invoiceLines.add("Tax: " + invoice.getTaxAmount() + " " + invoice.getCurrency());
         if (!invoice.getItems().isEmpty()) invoiceLines.add("Tax treatment: Included in service prices");
@@ -1193,6 +1197,10 @@ class CommerceService {
         Page<Invoice> rows = isCustomer(actor) ? invoices.findByCustomerId(customer(actor).getId(), page) : invoices.findAll(page);
         return page(rows.map(this::view));
     }
+    PageView<InvoiceView> serviceBills(Pageable page) {
+        identities.requireAdmin();
+        return page(invoices.findByServiceRequestIsNotNull(page).map(this::view));
+    }
     InvoiceView invoice(Long id) { return view(authorized(invoices.findById(id).orElseThrow(() -> missing("Invoice")))); }
 
     TechnicianServicePaymentView technicianServicePayment(Long requestId) {
@@ -1266,9 +1274,12 @@ class CommerceService {
         return view(row);
     }
 
-    PageView<SupportTicketView> tickets(Pageable page) {
+    PageView<SupportTicketView> tickets(Pageable page, Long serviceRequestId) {
         User actor = identities.actor();
-        Page<SupportTicket> rows = isAdmin(actor) ? tickets.findAll(page) : tickets.findByCreatedById(actor.getId(), page);
+        Page<SupportTicket> rows = serviceRequestId == null
+                ? (isAdmin(actor) ? tickets.findAll(page) : tickets.findByCreatedById(actor.getId(), page))
+                : (isAdmin(actor) ? tickets.findByServiceRequestId(serviceRequestId, page)
+                        : tickets.findByServiceRequestIdAndCreatedById(serviceRequestId, actor.getId(), page));
         return page(rows.map(this::view));
     }
     SupportTicketView ticket(Long id) { return view(authorized(tickets.findById(id).orElseThrow(() -> missing("Support ticket")))); }

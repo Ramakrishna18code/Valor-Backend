@@ -117,6 +117,19 @@ class CommercePaymentIntegrityTest {
         payment.setInvoice(invoice);
     }
 
+    @Test void serviceBillsReadOnlyInvoicesLinkedToServiceRequests() {
+        var page = org.springframework.data.domain.PageRequest.of(0, 20);
+        when(invoices.findByServiceRequestIsNotNull(page))
+                .thenReturn(org.springframework.data.domain.Page.empty(page));
+
+        var result = service.serviceBills(page);
+
+        verify(identities).requireAdmin();
+        verify(invoices).findByServiceRequestIsNotNull(page);
+        verify(invoices, never()).findAll(page);
+        assertTrue(result.items().isEmpty());
+    }
+
     @Test void zeroChargeNeedsCompletedJobAndAllConfirmedAmcScopes() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "financeAccess", financeAccess);
         when(financeAccess.count(anyString(), eq(42L))).thenAnswer(invocation -> {

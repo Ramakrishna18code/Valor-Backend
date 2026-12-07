@@ -57,10 +57,13 @@ class ServiceQuotationService {
     }
 
     @Transactional(readOnly = true)
-    CommerceDtos.PageView<View> adminQuotations(ServiceQuotationStatus status, Pageable pageable) {
+    CommerceDtos.PageView<View> adminQuotations(ServiceQuotationStatus status, Long serviceRequestId, Pageable pageable) {
         identities.requireAdmin();
         Pageable bounded = bounded(pageable);
-        Page<ServiceQuotation> rows = status == null
+        Page<ServiceQuotation> rows = serviceRequestId != null
+                ? status == null ? quotations.findByServiceRequestId(serviceRequestId, bounded)
+                        : quotations.findByServiceRequestIdAndStatus(serviceRequestId, status, bounded)
+                : status == null
                 ? quotations.findAll(bounded)
                 : quotations.findByStatus(status, bounded);
         return page(rows.map(this::view));
@@ -117,8 +120,7 @@ class ServiceQuotationService {
         if (input.taxAmount() != null && input.taxAmount().signum() != 0) {
             throw new CommerceException(400, "Service catalogue prices are tax-inclusive; additional tax is not accepted");
         }
-        List<CalculatedLine> lines = calculateLines(input);
-        if(!draft)validateCoverage(serviceRequestId,lines);
+        List<CalculatedLine> lines = applyCoverage(serviceRequestId, calculateLines(input));
         BigDecimal subtotal = lines.stream().map(CalculatedLine::lineAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.UNNECESSARY);
         if (input.subtotal() != null && input.subtotal().compareTo(subtotal) != 0) {
@@ -126,7 +128,7 @@ class ServiceQuotationService {
         }
         BigDecimal taxAmount = BigDecimal.ZERO.setScale(2);
         BigDecimal totalAmount = subtotal;
-        if (totalAmount.signum() <= 0) throw new CommerceException(400, "The quotation total must be greater than zero.");
+        if (totalAmount.signum() <= 0) throw new CommerceException(400, "All selected work is included in the maintenance plan. There is no customer charge to quote.");
 
         ServiceQuotation row = new ServiceQuotation();
         row.setQuotationNumber("PENDING-"+java.util.UUID.randomUUID().toString().replace("-",""));
@@ -245,35 +247,57 @@ class ServiceQuotationService {
     private record CalculatedLine(String pricingCode, String description, int quantity,
             BigDecimal unitAmount, BigDecimal lineAmount, String coverageScope) {}
 
-    private void validateCoverage(Long requestId,List<CalculatedLine> lines){
-        if(finance==null||coverage==null)return;
+    private void verifyStoredCoverage(ServiceQuotation row) {
+        List<CalculatedLine> stored = row.getItems().stream()
+                .map(i -> new CalculatedLine(i.getPricingCode(), i.getDescription(), i.getQuantity(),
+                        i.getUnitAmount(), i.getLineAmount(), i.getCoverageScope())).toList();
+        List<CalculatedLine> current = applyCoverage(row.getServiceRequest().getId(), stored);
+        for (int i = 0; i < stored.size(); i++) {
+            if (stored.get(i).lineAmount().compareTo(current.get(i).lineAmount()) != 0)
+                throw new CommerceException(409, "Maintenance coverage changed. Prepare a revised quotation with the current customer amount.");
+        }
+    }
+
+    private List<CalculatedLine> applyCoverage(Long requestId,List<CalculatedLine> lines){
+        if(finance==null||coverage==null)return lines;
         var request=finance.one("SELECT lift_id,preferred_visit_date FROM service_requests WHERE id=?",requestId);
         LocalDate date=request.get("preferredVisitDate") instanceof LocalDate d?d:LocalDate.now();
         var visitDecision=finance.rows("SELECT service_date FROM service_request_coverage_decisions WHERE service_request_id=? AND scope='VISIT' ORDER BY version_number DESC LIMIT 1",requestId);
         if(!visitDecision.isEmpty())date=(LocalDate)visitDecision.get(0).get("serviceDate");
         boolean hasPlan=finance.count("SELECT COUNT(*) FROM amc_contracts WHERE lift_id=? AND status='ACTIVE' AND start_date<=? AND end_date>=?",request.get("liftId"),date,date)>0
                 ||finance.count("SELECT COUNT(*) FROM service_request_coverage_decisions WHERE service_request_id=? AND scope='VISIT' AND contract_id IS NOT NULL AND version_number=(SELECT MAX(v.version_number) FROM service_request_coverage_decisions v WHERE v.service_request_id=? AND v.scope='VISIT')",requestId,requestId)>0;
-        if(!hasPlan)return;
+        if(!hasPlan)return lines;
+        var adjusted = new java.util.ArrayList<CalculatedLine>();
         for(var line:lines){
             if(line.coverageScope()==null||!List.of("VISIT","LABOUR","PARTS").contains(line.coverageScope()))
-                throw new CommerceException(409,"Choose visit, labour or parts for each charge before sharing this quotation");
+                throw new CommerceException(409,"Choose visit, labour or parts for each service line before saving this quotation");
             var catalogueItem=catalogue.findByCode(line.pricingCode());
             catalogueItem.ifPresent(item->{
                 if("EMERGENCY_SERVICE".equals(item.category())&&!"VISIT".equals(line.coverageScope())
                         ||List.of("REPAIR_SPARE_PART","MODERNIZATION_UPGRADE").contains(item.category())&&"VISIT".equals(line.coverageScope()))
-                    throw new CommerceException(409,"Choose the work type that matches this service before sharing the quotation");
+                    throw new CommerceException(409,"Choose the work type that matches this service before saving the quotation");
             });
             if(catalogueItem.isPresent()&&List.of("REPAIR_SPARE_PART","MODERNIZATION_UPGRADE").contains(catalogueItem.get().category())){
                 String labour=coverageOutcome(requestId,"LABOUR",date);
                 String parts=coverageOutcome(requestId,"PARTS",date);
+                if("COVERED".equals(labour)&&"COVERED".equals(parts)) {
+                    adjusted.add(new CalculatedLine(line.pricingCode(),line.description(),line.quantity(),line.unitAmount(),BigDecimal.ZERO.setScale(2),line.coverageScope()));
+                    continue;
+                }
                 if(!"EXCLUDED".equals(labour)||!"EXCLUDED".equals(parts))
-                    throw new CommerceException(409,"Review labour and parts coverage separately. This combined service price can be shared only when neither is included in the maintenance plan");
+                    throw new CommerceException(409,"Review labour and parts coverage separately. A combined price cannot be split when only part of the work is included in the plan");
+                adjusted.add(line);
                 continue;
             }
             String outcome=coverageOutcome(requestId,line.coverageScope(),date);
-            if("COVERED".equals(outcome))throw new CommerceException(409,"This work is included in the maintenance plan. Remove its charge from the quotation");
+            if("COVERED".equals(outcome)) {
+                adjusted.add(new CalculatedLine(line.pricingCode(),line.description(),line.quantity(),line.unitAmount(),BigDecimal.ZERO.setScale(2),line.coverageScope()));
+                continue;
+            }
             if("UNCONFIRMED".equals(outcome))throw new CommerceException(409,"Review the maintenance plan coverage for this work before sharing a price");
+            adjusted.add(line);
         }
+        return adjusted;
     }
 
     private String coverageOutcome(Long requestId,String scope,LocalDate date){
@@ -315,6 +339,7 @@ class ServiceQuotationService {
         if (!"ADDITIONAL".equals(row.getRevisionKind()) && quotations.existsByServiceRequestIdAndStatus(row.getServiceRequest().getId(), ServiceQuotationStatus.ACCEPTED)) {
             throw new CommerceException(409, "A quotation has already been accepted for this service request");
         }
+        verifyStoredCoverage(row);
         if (row.getInvoice() == null && !issueMilestones(row)) {
             Invoice invoice = new Invoice();
             invoice.setCustomer(row.getCustomer());
@@ -355,7 +380,7 @@ class ServiceQuotationService {
         requests.lockForQuotation(initial.getServiceRequest().getId()).orElseThrow(()->new CommerceException(404,"Service request not found"));
         var row=quotations.lockById(id).orElseThrow(()->new CommerceException(404,"We could not find that quotation."));
         if(!"DRAFT".equals(row.getReleaseStatus())||row.getStatus()!=ServiceQuotationStatus.ISSUED)throw new CommerceException(409,"This quotation is not ready to be released.");
-        validateCoverage(row.getServiceRequest().getId(),row.getItems().stream().map(i->new CalculatedLine(i.getPricingCode(),i.getDescription(),i.getQuantity(),i.getUnitAmount(),i.getLineAmount(),i.getCoverageScope())).toList());
+        verifyStoredCoverage(row);
         if(row.getSupersedesQuotationId()!=null){var parent=quotations.lockById(row.getSupersedesQuotationId()).orElseThrow(()->new CommerceException(404,"Parent quotation not found"));
             if("REPLACEMENT".equals(row.getRevisionKind())){if(parent.getStatus()==ServiceQuotationStatus.ACCEPTED)throw new CommerceException(409,"Accepted terms cannot be replaced; create additional scope instead");parent.setStatus(ServiceQuotationStatus.CANCELLED);}
             else if(parent.getStatus()!=ServiceQuotationStatus.ACCEPTED)throw new CommerceException(409,"Additional scope requires accepted original terms");}

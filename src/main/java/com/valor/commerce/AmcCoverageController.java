@@ -16,5 +16,7 @@ class AmcCoverageController {
     @PutMapping("/admin/amc-contracts/{id}/entitlements") ApiResponse<Map<String,Object>> save(@PathVariable long id,@RequestBody AmcCoverageService.Entitlement input){return ok(coverage.saveEntitlement(id,input));}
     @GetMapping("/lifts/{id}/amc-coverage") ApiResponse<Map<String,Object>> preview(@PathVariable long id,@RequestParam String serviceType,@RequestParam String scope,@RequestParam LocalDate serviceDate){return ok(coverage.preview(id,serviceType,scope,serviceDate));}
     @GetMapping("/service-requests/{id}/coverage-decisions") ApiResponse<List<Map<String,Object>>> decisions(@PathVariable long id){return ok(coverage.decisions(id));}
+    @GetMapping("/admin/service-requests/{id}/coverage-plan") ApiResponse<Map<String,Object>> plan(@PathVariable long id){return ok(coverage.planForRequest(id));}
+    @PostMapping("/admin/service-requests/{id}/assess-coverage") ApiResponse<List<Map<String,Object>>> assess(@PathVariable long id){return ok(coverage.assessForQuotation(id));}
     @PostMapping("/admin/service-requests/{id}/coverage-decisions") ApiResponse<Map<String,Object>> capture(@PathVariable long id,@RequestBody AmcCoverageService.Decision input){return ok(coverage.captureAdmin(id,input));}
 }

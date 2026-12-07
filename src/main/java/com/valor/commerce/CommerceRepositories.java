@@ -11,6 +11,10 @@ import org.springframework.data.repository.query.Param;
 
 interface PaymentRecordRepository extends JpaRepository<PaymentRecord, Long> {
     Page<PaymentRecord> findByCustomerId(Long customerId, Pageable pageable);
+    @Query("select p from PaymentRecord p left join p.invoice i where p.serviceRequest.id=:serviceRequestId or i.serviceRequest.id=:serviceRequestId")
+    Page<PaymentRecord> findForServiceRequest(@Param("serviceRequestId") Long serviceRequestId, Pageable pageable);
+    @Query("select p from PaymentRecord p left join p.invoice i where p.customer.id=:customerId and (p.serviceRequest.id=:serviceRequestId or i.serviceRequest.id=:serviceRequestId)")
+    Page<PaymentRecord> findForCustomerServiceRequest(@Param("customerId") Long customerId, @Param("serviceRequestId") Long serviceRequestId, Pageable pageable);
     Optional<PaymentRecord> findFirstByCustomerIdAndPurposeAndStatusInOrderByCreatedAtDesc(Long customerId, PaymentPurpose purpose, Collection<PaymentStatus> statuses);
     List<PaymentRecord> findByIdGreaterThanOrderByIdAsc(Long id, Pageable pageable);
     Optional<PaymentRecord> findByInvoiceIdAndStatusIn(Long invoiceId, Collection<PaymentStatus> statuses);
@@ -47,6 +51,7 @@ interface WalletTransactionRepository extends JpaRepository<WalletTransaction, L
 }
 interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     Page<Invoice> findByCustomerId(Long customerId, Pageable pageable);
+    Page<Invoice> findByServiceRequestIsNotNull(Pageable pageable);
     Optional<Invoice> findFirstByServiceRequestIdOrderByCreatedAtDesc(Long serviceRequestId);
     @Query("select i from Invoice i join fetch i.customer c join fetch c.user u where i.dueDate is not null and i.dueDate between :from and :to and i.status not in :excluded order by i.dueDate asc, i.id asc")
     List<Invoice> findCollectibleDueBetween(@Param("from") java.time.LocalDate from, @Param("to") java.time.LocalDate to,
@@ -57,6 +62,8 @@ interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 }
 interface SupportTicketRepository extends JpaRepository<SupportTicket, Long> {
     Page<SupportTicket> findByCreatedById(Long userId, Pageable pageable);
+    Page<SupportTicket> findByServiceRequestId(Long serviceRequestId, Pageable pageable);
+    Page<SupportTicket> findByServiceRequestIdAndCreatedById(Long serviceRequestId, Long userId, Pageable pageable);
 }
 interface AmcRenewalRequestRepository extends JpaRepository<AmcRenewalRequest, Long> {
     Page<AmcRenewalRequest> findByCustomerId(Long customerId, Pageable pageable);
