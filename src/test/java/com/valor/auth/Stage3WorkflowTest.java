@@ -115,13 +115,28 @@ class Stage3WorkflowTest {
         transition(f,f.technician(),"ON_THE_WAY","Progress",200); if(target.equals("ON_THE_WAY"))return;
         transition(f,f.technician(),"REACHED_SITE","Progress",200);
         verifyCustomerOtp(f,"arrival",f.technician()); verifyServiceCode(f,"START",f.technician()); if(target.equals("REACHED_SITE"))return;
-        transition(f,f.technician(),"DIAGNOSIS","Progress",200); if(target.equals("DIAGNOSIS"))return;
+        transition(f,f.technician(),"DIAGNOSIS","Progress",200);
+        submitInspectionForTest(f);
+        if(target.equals("DIAGNOSIS"))return;
+        transition(f,f.technician(),"QUOTATION_REQUESTED","Quotation needed",200);
+        approveQuotationForTest(f);
+        if(target.equals("QUOTATION_REQUESTED"))return;
         if(target.equals("WAITING_FOR_PARTS")){transition(f,f.technician(),target,"Waiting",200);return;}
         transition(f,f.technician(),"REPAIR_IN_PROGRESS","Repair",200); if(target.equals("REPAIR_IN_PROGRESS"))return;
         transition(f,f.technician(),"TESTING","Test",200);
         verifyCustomerOtp(f,"completion",f.technician()); if(target.equals("TESTING"))return;
         if(target.equals("COMPLETED")) { report(f,f.technician(),200); verifyServiceCode(f,"COMPLETE",f.technician()); }
         transition(f,target.equals("COMPLETED") ? f.technician() : f.admin(),target,"Terminal reason",200);
+    }
+
+    private void submitInspectionForTest(Fixture f) {
+        db.update("INSERT INTO service_inspections(service_request_id,technician_profile_id,reported_problem,observed_problem,root_cause,severity,safety_status,recommended_repair,required_labour,estimated_duration_minutes,spare_parts_required,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                f.requestId(),f.technicianId(),"Test issue","Observed fault","Worn part","MEDIUM","SAFE","Repair lift","One technician",60,false,"SUBMITTED");
+    }
+
+    private void approveQuotationForTest(Fixture f) {
+        db.update("INSERT INTO service_quotations(quotation_number,customer_id,service_request_id,created_by_user_id,description,subtotal,tax_amount,total_amount,currency,status,release_status) VALUES(?,?,?,?,?,0,0,0,'INR','ACCEPTED','RELEASED')",
+                "TEST-QT-"+UUID.randomUUID().toString().replace("-",""),f.profileId(),f.requestId(),f.admin().getId(),"Covered test work");
     }
 
     @Test void completionRequiresLatestVerifiedCustomerCode() throws Exception {
@@ -170,6 +185,26 @@ class Stage3WorkflowTest {
         assertEquals(1, detail.get("history").size()); assertTrue(detail.at("/history/0/fromStatus").isNull());
         assertEquals("PENDING", detail.at("/history/0/toStatus").asText());
         assertEquals(f.customer().getId(), detail.at("/history/0/changedByUserId").asLong());
+    }
+
+    @Test void adminPriorityUpdateAppearsOnAssignedTechnicianJob() throws Exception {
+        Fixture f = fixture();
+        assign(f);
+        JsonNode updated = call(put("/api/v1/admin/service-requests/" + f.requestId() + "/priority"),
+                f.admin(), Map.of("priority", "HIGH"), 200);
+        assertEquals("HIGH", updated.at("/request/priority").asText());
+        assertEquals("HIGH", call(get("/api/v1/technician/me/jobs/" + f.requestId()), f.technician(), null, 200)
+                .at("/request/priority").asText());
+        assertEquals("HIGH", db.queryForObject("SELECT priority FROM service_requests WHERE id=?", String.class, f.requestId()));
+    }
+
+    @Test void repairRequiresCustomerApprovedQuotation() throws Exception {
+        Fixture f = fixture();
+        reach(f, "DIAGNOSIS");
+        transition(f, f.technician(), "REPAIR_IN_PROGRESS", "Too early", 409);
+        transition(f, f.technician(), "QUOTATION_REQUESTED", "Inspection complete", 200);
+        transition(f, f.technician(), "REPAIR_IN_PROGRESS", "Still awaiting approval", 409);
+        assertEquals("QUOTATION_REQUESTED", state(f));
     }
 
     @Test void routineServiceAcceptsOptionalDescriptionButBreakdownStillRequiresIt() throws Exception {
@@ -350,7 +385,7 @@ class Stage3WorkflowTest {
 
     @Test void technicianProfileDashboardAndHistoryUseOnlyOwnCanonicalJobs() throws Exception {
         Fixture f = fixture(), other = fixture();
-        db.update("update service_requests set priority='EMERGENCY' where id=?", f.requestId());
+        db.update("update service_requests set priority='HIGH' where id=?", f.requestId());
         long assignment = assign(f);
         JsonNode profile = call(get("/api/v1/technician/me/profile"), f.technician(), null, 200);
         assertEquals(f.technicianId(), profile.get("technicianProfileId").asLong());
@@ -367,6 +402,11 @@ class Stage3WorkflowTest {
         transition(f, f.technician(), "ON_THE_WAY", "Travel", 200);
         assertEquals(1, call(get("/api/v1/technician/me/dashboard"), f.technician(), null, 200).get("inProgressJobs").asLong());
         for (String next : List.of("REACHED_SITE", "DIAGNOSIS", "REPAIR_IN_PROGRESS", "TESTING")) {
+            if (next.equals("REPAIR_IN_PROGRESS")) {
+                submitInspectionForTest(f);
+                transition(f, f.technician(), "QUOTATION_REQUESTED", "Quotation needed", 200);
+                approveQuotationForTest(f);
+            }
             transition(f, f.technician(), next, "Progress", 200);
             if (next.equals("REACHED_SITE")) { verifyCustomerOtp(f, "arrival", f.technician()); verifyServiceCode(f, "START", f.technician()); }
         }
@@ -433,9 +473,10 @@ class Stage3WorkflowTest {
         return Map.ofEntries(Map.entry("PENDING", List.of("ASSIGNED","CANCELLED")),
                 Map.entry("ASSIGNED", List.of("ACCEPTED","CANCELLED")), Map.entry("ACCEPTED", List.of("ON_THE_WAY","CANCELLED")),
                 Map.entry("ON_THE_WAY", List.of("REACHED_SITE","CANCELLED")), Map.entry("REACHED_SITE", List.of("DIAGNOSIS","CANCELLED")),
-                Map.entry("DIAGNOSIS", List.of("REPAIR_IN_PROGRESS","WAITING_FOR_PARTS","CANCELLED")),
+                Map.entry("DIAGNOSIS", List.of("QUOTATION_REQUESTED","WAITING_FOR_PARTS","CANCELLED")),
+                Map.entry("QUOTATION_REQUESTED", List.of("REPAIR_IN_PROGRESS","WAITING_FOR_PARTS","CANCELLED")),
                 Map.entry("REPAIR_IN_PROGRESS", List.of("WAITING_FOR_PARTS","TESTING","CANCELLED")),
-                Map.entry("WAITING_FOR_PARTS", List.of("REPAIR_IN_PROGRESS","CANCELLED")),
+                Map.entry("WAITING_FOR_PARTS", List.of("QUOTATION_REQUESTED","REPAIR_IN_PROGRESS","CANCELLED")),
                 Map.entry("TESTING", List.of("COMPLETED","REPAIR_IN_PROGRESS","CANCELLED")),
                 Map.entry("COMPLETED", List.of()), Map.entry("CANCELLED", List.of()));
     }

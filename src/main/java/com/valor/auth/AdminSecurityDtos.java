@@ -15,5 +15,5 @@ class AdminSecurityDtos {
         @JsonAnySetter public void unknown(String key, JsonNode value) { throw new IllegalArgumentException("Unsupported role field"); }
     }
     record AuditView(Long id, Long actorUserId, String actorRole, String action, String entityType, String entityId,
-            String resultStatus, String summary, String beforeSummary, String afterSummary, LocalDateTime createdAt) {}
+            String resultStatus, String summary, String beforeSummary, String afterSummary, String createdAt) {}
 }

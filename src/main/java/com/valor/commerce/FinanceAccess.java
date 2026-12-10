@@ -70,6 +70,14 @@ public class FinanceAccess {
         if(count("SELECT COUNT(*) FROM service_finance_holds WHERE service_request_id=? AND resolved_at IS NULL",job)>0)
             throw new CommerceException(409,"An unresolved service or payment dispute blocks this action");
     }
+    public void requireQuotationApproved(long job) {
+        if (count("SELECT COUNT(*) FROM service_quotations WHERE service_request_id=? AND release_status='RELEASED' AND status='ACCEPTED'", job) == 0)
+            throw new CommerceException(409, "An approved quotation is required before repair can start");
+    }
+    public void requireSubmittedInspection(long job) {
+        if (count("SELECT COUNT(*) FROM service_inspections WHERE service_request_id=? AND status IN ('SUBMITTED','APPROVED')", job) == 0)
+            throw new CommerceException(409, "Submit an inspection before requesting a repair quotation");
+    }
     public void requireAssignedJob(long job) { job(job,true); }
     void requirePaymentStageDue(long invoice) {
         var stages=rows("SELECT m.due_condition,m.due_date,r.status AS job_status FROM service_payment_milestones m JOIN service_requests r ON r.id=m.service_request_id WHERE m.invoice_id=?",invoice);

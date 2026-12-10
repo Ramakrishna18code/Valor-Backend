@@ -111,6 +111,7 @@ class AuthConfig {
                         .requestMatchers("/api/v1/admin/reassignment-requests", "/api/v1/admin/reassignment-requests/**", "/api/v1/admin/service-requests/*/assignment-history", "/api/v1/admin/service-requests/*/pending-reassignment").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/amc-contracts/*/entitlements", "/api/v1/admin/service-requests/*/coverage-decisions", "/api/v1/admin/service-requests/*/assess-coverage", "/api/v1/admin/service-requests/*/coverage-plan").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/quotations/**", "/api/v1/admin/service-requests/*/quotation-drafts").hasAnyRole("ADMIN", "SUPER_ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/admin/service-requests/*/priority").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/service-bills").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/payments/*/status", "/api/v1/invoices/*/status",

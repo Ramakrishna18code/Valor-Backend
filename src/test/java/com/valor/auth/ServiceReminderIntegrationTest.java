@@ -93,7 +93,7 @@ class ServiceReminderIntegrationTest {
         } finally {SecurityContextHolder.clearContext();}
     }
     private User user(Role role){User value=new User();value.setEmail(UUID.randomUUID()+"@example.test");value.setRole(role);return users.saveAndFlush(value);}
-    private long job(long customer,long lift,String status,String type){return insert("INSERT INTO service_requests(customer_id,lift_id,service_id,title,description,status,service_type,priority) VALUES(?,?,?,'Fixture','Fixture',?,?,?)",customer,lift,UUID.randomUUID().toString(),status,type,"EMERGENCY".equals(type)?"EMERGENCY":"MEDIUM");}
+    private long job(long customer,long lift,String status,String type){return insert("INSERT INTO service_requests(customer_id,lift_id,service_id,title,description,status,service_type,priority) VALUES(?,?,?,'Fixture','Fixture',?,?,?)",customer,lift,UUID.randomUUID().toString(),status,type,"EMERGENCY".equals(type)?"HIGH":"MEDIUM");}
     private void assign(long job,long tech,long admin){insert("INSERT INTO technician_assignments(service_request_id,technician_id,assigned_by_user_id) VALUES(?,?,?)",job,tech,admin);}
     private long visit(long job,long tech,LocalDate date){return insert("INSERT INTO service_visits(service_request_id,technician_profile_id,scheduled_date,start_time,end_time) VALUES(?,?,?,'09:00:00','10:00:00')",job,tech,date);}
     private long insert(String sql,Object... args){var key=new GeneratedKeyHolder();db.update(connection->{var statement=connection.prepareStatement(sql,java.sql.Statement.RETURN_GENERATED_KEYS);for(int i=0;i<args.length;i++)statement.setObject(i+1,args[i]);return statement;},key);return ((Number)Objects.requireNonNull(key.getKeys()).get("ID")).longValue();}

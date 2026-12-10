@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class ServiceFinanceWorkflow {
     record Inspection(String reportedProblem,String observedProblem,String rootCause,String severity,String safetyStatus,
-                      String recommendedRepair,String requiredLabour,Integer estimatedDurationMinutes,String technicianRemarks,List<Long> evidenceIds,String requiredSpareParts,boolean draft) {
+                      String recommendedRepair,String requiredLabour,Integer estimatedDurationMinutes,String technicianRemarks,List<Long> evidenceIds,Boolean sparePartsRequired,boolean draft) {
         Inspection(String reported,String observed,String cause,String severity,String safety,String repair,String labour,Integer minutes,String remarks,List<Long> evidence){this(reported,observed,cause,severity,safety,repair,labour,minutes,remarks,evidence,null,false);}
     }
     record Review(boolean approve,boolean clearSafety,String reason) {}
@@ -64,6 +64,7 @@ class ServiceFinanceWorkflow {
                 case "PENDING" -> "Request submitted"; case "ASSIGNED" -> "Technician assigned";
                 case "ACCEPTED" -> "Technician accepted the job"; case "ON_THE_WAY" -> "Technician on the way";
                 case "REACHED_SITE" -> "Technician reached the site"; case "DIAGNOSIS" -> "Inspection in progress";
+                case "QUOTATION_REQUESTED" -> "Repair quotation requested";
                 case "REPAIR_IN_PROGRESS" -> "Approved work in progress"; case "WAITING_FOR_PARTS" -> "Waiting for parts";
                 case "TESTING" -> "Lift testing in progress"; case "COMPLETED" -> "Service completed";
                 case "CANCELLED" -> "Request cancelled"; default -> null;
@@ -109,6 +110,10 @@ class ServiceFinanceWorkflow {
         for(var row:a.rows("SELECT f.status,f.updated_at FROM payment_refunds f JOIN payment_records p ON p.id=f.payment_id WHERE p.service_request_id=? AND f.status='SUCCEEDED' ORDER BY f.id",job))
             addTimeline(events,"REFUND","Refund completed",row.get("updatedAt"),null);
         events.sort((left,right)->((java.time.LocalDateTime)left.get("occurredAt")).compareTo((java.time.LocalDateTime)right.get("occurredAt")));
+        java.time.ZoneId sourceZone=java.time.ZoneId.systemDefault();
+        java.time.ZoneId india=java.time.ZoneId.of("Asia/Kolkata");
+        for(var event:events) event.put("occurredAt",((java.time.LocalDateTime)event.get("occurredAt"))
+                .atZone(sourceZone).withZoneSameInstant(india).toOffsetDateTime().toString());
         return events;
     }
     private static void addTimeline(List<Map<String,Object>> events,String kind,String title,Object timestamp,String detail) {
@@ -120,15 +125,15 @@ class ServiceFinanceWorkflow {
     Map<String,Object> inspect(long job,Inspection in){
         a.job(job,true);long tech=a.technician();a.one("SELECT id FROM service_requests WHERE id=? FOR UPDATE",job);
         if(in==null)throw new CommerceException(400,"Inspection details are required");
-        if(!in.draft()&&(in.estimatedDurationMinutes()==null||in.estimatedDurationMinutes()<1||in.estimatedDurationMinutes()>43200
+        if(!in.draft()&&(in.sparePartsRequired()==null||in.estimatedDurationMinutes()==null||in.estimatedDurationMinutes()<1||in.estimatedDurationMinutes()>43200
                 ||!FinanceAccess.oneOf(in.severity(),"LOW","MEDIUM","HIGH","CRITICAL")||!FinanceAccess.oneOf(in.safetyStatus(),"SAFE","RESTRICTED","UNSAFE")))throw new CommerceException(400,"Invalid inspection details");
         var evidence=in.evidenceIds()==null?List.<Long>of():in.evidenceIds().stream().distinct().toList();
         if(!in.draft()&&evidence.isEmpty()||evidence.size()>20)throw new CommerceException(400,"Attach between 1 and 20 files as job evidence.");
         for(Long id:evidence){if(id==null)throw new CommerceException(400,"Invalid evidence");a.evidence(job,id);}
         var drafts=a.rows("SELECT id FROM service_inspections WHERE service_request_id=? AND technician_profile_id=? AND status='DRAFT' ORDER BY id DESC",job,tech);
         long id=drafts.isEmpty()?a.insert("INSERT INTO service_inspections(service_request_id,technician_profile_id,reported_problem,observed_problem,root_cause,severity,safety_status,recommended_repair,required_labour,estimated_duration_minutes,status) VALUES(?,?,'','','','UNASSESSED','UNASSESSED','','',0,'DRAFT')",job,tech):((Number)drafts.get(0).get("id")).longValue();
-        a.db.update("UPDATE service_inspections SET reported_problem=?,observed_problem=?,root_cause=?,severity=?,safety_status=?,recommended_repair=?,required_labour=?,estimated_duration_minutes=?,technician_remarks=?,required_spare_parts=?,status=? WHERE id=?",
-                inspectionText(in.reportedProblem(),2000,in.draft()),inspectionText(in.observedProblem(),2000,in.draft()),inspectionText(in.rootCause(),2000,in.draft()),FinanceAccess.oneOf(in.severity(),"LOW","MEDIUM","HIGH","CRITICAL")?in.severity():"UNASSESSED",FinanceAccess.oneOf(in.safetyStatus(),"SAFE","RESTRICTED","UNSAFE")?in.safetyStatus():"UNASSESSED",inspectionText(in.recommendedRepair(),2000,in.draft()),inspectionText(in.requiredLabour(),1000,in.draft()),in.estimatedDurationMinutes()==null?0:Math.max(0,in.estimatedDurationMinutes()),in.technicianRemarks()==null?null:inspectionText(in.technicianRemarks(),2000,true),in.requiredSpareParts()==null?null:inspectionText(in.requiredSpareParts(),2000,true),in.draft()?"DRAFT":"SUBMITTED",id);
+        a.db.update("UPDATE service_inspections SET reported_problem=?,observed_problem=?,root_cause=?,severity=?,safety_status=?,recommended_repair=?,required_labour=?,estimated_duration_minutes=?,technician_remarks=?,spare_parts_required=?,status=? WHERE id=?",
+                inspectionText(in.reportedProblem(),2000,in.draft()),inspectionText(in.observedProblem(),2000,in.draft()),inspectionText(in.rootCause(),2000,in.draft()),FinanceAccess.oneOf(in.severity(),"LOW","MEDIUM","HIGH","CRITICAL")?in.severity():"UNASSESSED",FinanceAccess.oneOf(in.safetyStatus(),"SAFE","RESTRICTED","UNSAFE")?in.safetyStatus():"UNASSESSED",inspectionText(in.recommendedRepair(),2000,in.draft()),inspectionText(in.requiredLabour(),1000,in.draft()),in.estimatedDurationMinutes()==null?0:Math.max(0,in.estimatedDurationMinutes()),in.technicianRemarks()==null?null:inspectionText(in.technicianRemarks(),2000,true),Boolean.TRUE.equals(in.sparePartsRequired()),in.draft()?"DRAFT":"SUBMITTED",id);
         a.db.update("DELETE FROM service_inspection_evidence WHERE inspection_id=?",id);
         for(long attachment:evidence)a.db.update("INSERT INTO service_inspection_evidence(inspection_id,attachment_id) VALUES(?,?)",id,attachment);
         a.event(job,in.draft()?"INSPECTION_DRAFT_SAVED":"INSPECTION_SUBMITTED","Inspection #"+id+" safety="+in.safetyStatus());return view(job);

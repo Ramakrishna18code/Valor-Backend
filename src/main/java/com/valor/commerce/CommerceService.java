@@ -1215,8 +1215,10 @@ class CommerceService {
     boolean coveredNoCharge(Long requestId) {
         if (financeAccess == null) return false;
         if (financeAccess.count("SELECT COUNT(*) FROM service_requests WHERE id=? AND status='COMPLETED'", requestId) != 1) return false;
-        // A zero balance is explicit only after Valor has confirmed all three AMC scopes.
-        if (financeAccess.count("SELECT COUNT(*) FROM service_request_coverage_decisions d WHERE d.service_request_id=? AND d.scope IN ('VISIT','LABOUR','PARTS') AND d.contract_id IS NOT NULL AND d.outcome='COVERED' AND d.version_number=(SELECT MAX(v.version_number) FROM service_request_coverage_decisions v WHERE v.service_request_id=d.service_request_id AND v.scope=d.scope)", requestId) != 3) return false;
+        boolean approvedFreeQuotation = financeAccess.count("SELECT COUNT(*) FROM service_quotations WHERE service_request_id=? AND release_status='RELEASED' AND status='ACCEPTED' AND total_amount=0", requestId) > 0
+            && financeAccess.count("SELECT COUNT(*) FROM service_quotations WHERE service_request_id=? AND release_status='RELEASED' AND status='ACCEPTED' AND total_amount>0", requestId) == 0;
+        boolean confirmedAmcCoverage = financeAccess.count("SELECT COUNT(*) FROM service_request_coverage_decisions d WHERE d.service_request_id=? AND d.scope IN ('VISIT','LABOUR','PARTS') AND d.contract_id IS NOT NULL AND d.outcome='COVERED' AND d.version_number=(SELECT MAX(v.version_number) FROM service_request_coverage_decisions v WHERE v.service_request_id=d.service_request_id AND v.scope=d.scope)", requestId) == 3;
+        if (!approvedFreeQuotation && !confirmedAmcCoverage) return false;
         return financeAccess.count("SELECT COUNT(*) FROM service_work_approvals WHERE service_request_id=?", requestId) == 0
             && financeAccess.count("SELECT COUNT(*) FROM service_payment_milestones WHERE service_request_id=?", requestId) == 0
             && financeAccess.count("SELECT COUNT(*) FROM service_finance_holds WHERE service_request_id=? AND resolved_at IS NULL", requestId) == 0;

@@ -64,31 +64,36 @@ class ServiceQuotationServiceTest {
     }
 
     @Test
-    void fixedCataloguePriceCannotBeOverriddenInQuotation() {
+    void adminCanOverrideFixedCataloguePrice() {
         var item = new PricingCatalogue.Item("BREAKDOWN", "EMERGENCY_SERVICE", "Breakdown call-out",
                 "Approved price", PricingCatalogue.PricingType.FIXED, "PER_JOB", null, null, null,
                 new BigDecimal("2000.00"), null, null, false, "APPROVED");
         when(catalogue.findByCode("BREAKDOWN")).thenReturn(Optional.of(item));
         when(catalogue.approvedForFinancialUse(item)).thenReturn(true);
 
-        assertThrows(CommerceException.class, () -> service.createForServiceRequest(42L,
+        when(quotations.saveAndFlush(any(ServiceQuotation.class))).thenAnswer(invocation -> { ServiceQuotation row = invocation.getArgument(0); row.setId(12L); return row; });
+        when(request.getId()).thenReturn(42L);
+        var result = service.draft(42L,
                 new Create("BREAKDOWN", "Breakdown call-out", new BigDecimal("1999.99"),
-                        BigDecimal.ZERO, "INR", null, null)));
-        verify(quotations, never()).saveAndFlush(any());
+                        BigDecimal.ZERO, "INR", null, null));
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("1999.99"), result.totalAmount());
+        org.junit.jupiter.api.Assertions.assertTrue(result.description().contains("Subject to change after repair"));
     }
 
     @Test
-    void rangedCataloguePriceCannotBeQuotedOutsidePublishedRange() {
+    void adminCanOverridePublishedRange() {
         var item = new PricingCatalogue.Item("REPAIR", "REPAIR_SPARE_PART", "Repair",
                 "Approved price range", PricingCatalogue.PricingType.RANGE, "PER_JOB", null, null, null,
                 null, new BigDecimal("1800.00"), new BigDecimal("3000.00"), false, "APPROVED");
         when(catalogue.findByCode("REPAIR")).thenReturn(Optional.of(item));
         when(catalogue.approvedForFinancialUse(item)).thenReturn(true);
 
-        assertThrows(CommerceException.class, () -> service.createForServiceRequest(42L,
+        when(quotations.saveAndFlush(any(ServiceQuotation.class))).thenAnswer(invocation -> { ServiceQuotation row = invocation.getArgument(0); row.setId(13L); return row; });
+        when(request.getId()).thenReturn(42L);
+        var result = service.draft(42L,
                 new Create("REPAIR", "Repair", new BigDecimal("3000.01"),
-                        BigDecimal.ZERO, "INR", null, null)));
-        verify(quotations, never()).saveAndFlush(any());
+                        BigDecimal.ZERO, "INR", null, null));
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("3000.01"), result.totalAmount());
     }
 
     @Test
@@ -156,6 +161,31 @@ class ServiceQuotationServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("1800.00"), result.totalAmount());
         org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("0.00"), result.items().get(0).lineAmount());
         org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("1800.00"), result.items().get(1).lineAmount());
+    }
+
+    @Test
+    void fullyCoveredAmcWorkStillProducesAnApprovalQuotation() {
+        var access = mock(FinanceAccess.class);
+        var coverage = mock(AmcCoverageService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "finance", access);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "coverage", coverage);
+        var date = java.time.LocalDate.now();
+        when(access.one(anyString(), any(Object[].class))).thenReturn(java.util.Map.of("liftId", 8L, "preferredVisitDate", date));
+        when(access.rows(anyString(), any(Object[].class))).thenReturn(java.util.List.of());
+        when(access.count(anyString(), any(Object[].class))).thenReturn(1L);
+        when(coverage.capture(42L, "VISIT", date)).thenReturn(java.util.Map.of("outcome", "UNCONFIRMED"));
+        var visit = new PricingCatalogue.Item("VISIT", "EMERGENCY_SERVICE", "Service visit", "Visit", PricingCatalogue.PricingType.FIXED,
+                "PER_JOB", null, null, null, new BigDecimal("2000.00"), null, null, false, "APPROVED");
+        when(catalogue.findByCode("VISIT")).thenReturn(Optional.of(visit));
+        when(catalogue.approvedForFinancialUse(visit)).thenReturn(true);
+        when(quotations.saveAndFlush(any(ServiceQuotation.class))).thenAnswer(invocation -> { ServiceQuotation row = invocation.getArgument(0); row.setId(31L); return row; });
+        when(request.getId()).thenReturn(42L);
+
+        var result = service.draft(42L, new Create(null, null, null, BigDecimal.ZERO, "INR", null,
+                java.util.List.of(new ServiceQuotationDtos.LineItemCreate("VISIT", null, 1, null, "VISIT"))));
+
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("0.00"), result.totalAmount());
+        org.junit.jupiter.api.Assertions.assertEquals("DRAFT", result.releaseStatus());
     }
 
     @Test

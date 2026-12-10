@@ -28,7 +28,7 @@ interface RequestRepository extends JpaRepository<ServiceRequest, Long> {
     long activeJobCount(@Param("technicianId") Long technicianId);
     @Query("select count(r) from ServiceRequest r where r.status = :status and exists (select a.id from TechnicianAssignment a where a.request = r and a.technician.id = :technicianId)")
     long assignedStatusCount(@Param("technicianId") Long technicianId, @Param("status") RequestStatus status);
-    @Query("select count(r) from ServiceRequest r where r.priority = com.valor.workflow.RequestPriority.EMERGENCY and exists (select a.id from TechnicianAssignment a where a.request = r and a.technician.id = :technicianId and a.status in (com.valor.workflow.AssignmentStatus.ASSIGNED, com.valor.workflow.AssignmentStatus.ACCEPTED))")
+    @Query("select count(r) from ServiceRequest r where r.priority = com.valor.workflow.RequestPriority.HIGH and exists (select a.id from TechnicianAssignment a where a.request = r and a.technician.id = :technicianId and a.status in (com.valor.workflow.AssignmentStatus.ASSIGNED, com.valor.workflow.AssignmentStatus.ACCEPTED))")
     long activeEmergencyCount(@Param("technicianId") Long technicianId);
     @Query("select count(r) from ServiceRequest r where r.status = com.valor.workflow.RequestStatus.COMPLETED and r.completedAt >= :from and r.completedAt < :to and exists (select a.id from TechnicianAssignment a where a.request = r and a.technician.id = :technicianId)")
     long completedBetween(@Param("technicianId") Long technicianId, @Param("from") java.time.LocalDateTime from, @Param("to") java.time.LocalDateTime to);

@@ -16,6 +16,7 @@ import static com.valor.workflow.WorkflowDtos.*;
 @Service
 @Transactional
 public class WorkflowService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(WorkflowService.class);
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.valor.commerce.FinanceAccess financeAccess;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -37,6 +38,8 @@ public class WorkflowService {
     private final EmailEventService emails;
     private final NotificationService notifications;
     private final RealtimeEventService realtime;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private org.springframework.jdbc.core.JdbcTemplate notificationDb;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private ReassignmentRepository reassignmentRequests;
     @Value("${app.location.estimate-speed-kmh:25}") private double estimateSpeedKmh;
@@ -136,6 +139,21 @@ public class WorkflowService {
         return page(requests.search(status, priority, paging(page, size)), actor);
     }
 
+    public Detail updatePriority(Long id, PriorityUpdate input) {
+        User actor = identities.actor(); admin(actor);
+        ServiceRequest request = locked(id); nonterminal(request);
+        RequestPriority previous = request.getPriority();
+        request.setPriority(input.priority());
+        requests.flush();
+        audit.record("SERVICE_REQUEST_PRIORITY", "SERVICE_REQUEST", id,
+                "Updated priority from " + previous + " to " + input.priority());
+        Set<Long> recipients = new HashSet<>();
+        recipients.add(request.getCustomer().getUser().getId());
+        assignments.active(id).ifPresent(a -> recipients.add(a.getTechnician().getUser().getId()));
+        realtime.publish("SERVICE_REQUEST_PRIORITY_CHANGED", "SERVICE_REQUEST", id, input.priority().name(), recipients);
+        return detail(request, actor);
+    }
+
     @Transactional(readOnly = true)
     public PageView<RequestView> jobs(RequestStatus status, int page, int size) {
         User actor = identities.actor();
@@ -192,7 +210,7 @@ public class WorkflowService {
         User actor = identities.actor(); admin(actor);
         List<TechnicianProfile> available = autoAssignTechnicians.availableTechnicians();
         List<ServiceRequest> pending = requests.findByStatusOrderByIdAsc(RequestStatus.PENDING).stream()
-                .sorted(Comparator.comparing((ServiceRequest request) -> request.getPriority() != RequestPriority.EMERGENCY)
+                .sorted(Comparator.comparing((ServiceRequest request) -> request.getPriority() != RequestPriority.HIGH)
                         .thenComparing(ServiceRequest::getId)).toList();
         int assigned = 0;
         List<AutoAssignSkipped> skipped = new ArrayList<>();
@@ -221,25 +239,22 @@ public class WorkflowService {
         String service = request.getServiceType() == null ? "service type" : request.getServiceType().name();
         String category = request.getIssueCategory();
         String city = request.getLift() == null || request.getLift().getBuilding() == null ? null : request.getLift().getBuilding().getCity();
-        if (available.stream().noneMatch(candidate -> {
-            String specialization = normalize(candidate.getSpecialization());
-            return specialization.isEmpty() || ((!normalize(service).isEmpty() && (specialization.contains(normalize(service)) || normalize(service).contains(specialization)))
-                    || (!normalize(category).isEmpty() && (specialization.contains(normalize(category)) || normalize(category).contains(specialization))));
-        })) return "No available technician matches service type '" + service + "' or issue category '" + (category == null ? "not provided" : category) + "'.";
-        if (city != null && available.stream().noneMatch(candidate -> {
+        List<TechnicianProfile> skilled = available.stream().filter(candidate -> matchesSpecialization(request, candidate)).toList();
+        if (skilled.isEmpty()) return "No available technician has the required skill for '" +
+                (category == null || category.isBlank() ? service : category) + "'.";
+        if (city != null && skilled.stream().noneMatch(candidate -> {
             String area = normalize(candidate.getAssignedArea());
             return area.isEmpty() || area.contains(normalize(city)) || normalize(city).contains(area);
-        })) return "Available technicians do not cover the request city/area ('" + city + "').";
+        })) return "Technicians with the required skill do not cover '" + city + "'. Review their assigned area or assign manually.";
         return "No eligible technician passed the service, issue category, and city/area matching rules.";
     }
 
     private int matchingScore(ServiceRequest request, TechnicianProfile technician) {
         String specialization = normalize(technician.getSpecialization());
-        String service = normalize(request.getServiceType() == null ? null : request.getServiceType().name());
         String category = normalize(request.getIssueCategory());
         int score = 0;
-        if (!specialization.isEmpty() && ((!service.isEmpty() && specialization.contains(service))
-                || (!category.isEmpty() && specialization.contains(category)))) score -= 2;
+        if (!specialization.isEmpty() && !category.isEmpty() &&
+                (specialization.contains(category) || category.contains(specialization))) score -= 2;
         String city = request.getLift() == null ? "" : normalize(request.getLift().getBuilding().getCity());
         String area = normalize(technician.getAssignedArea());
         if (!city.isEmpty() && !area.isEmpty() && (area.contains(city) || city.contains(area))) score--;
@@ -247,18 +262,42 @@ public class WorkflowService {
     }
 
     private boolean eligibleForAutoAssignment(ServiceRequest request, TechnicianProfile technician) {
-        String specialization = normalize(technician.getSpecialization());
-        String service = normalize(request.getServiceType() == null ? null : request.getServiceType().name());
-        String category = normalize(request.getIssueCategory());
-        boolean matchesService = !service.isEmpty() && (specialization.contains(service) || service.contains(specialization));
-        boolean matchesCategory = !category.isEmpty() && (specialization.contains(category) || category.contains(specialization));
-        if (!specialization.isEmpty() && !matchesService && !matchesCategory) return false;
+        if (!matchesSpecialization(request, technician)) return false;
         String city = request.getLift() == null ? "" : normalize(request.getLift().getBuilding().getCity());
         String area = normalize(technician.getAssignedArea());
         return city.isEmpty() || area.isEmpty() || area.contains(city) || city.contains(area);
     }
 
-    private String normalize(String value) {
+    private boolean matchesSpecialization(ServiceRequest request, TechnicianProfile technician) {
+        return matchesSpecialization(request.getIssueCategory(),
+                request.getServiceType() == null ? null : request.getServiceType().name(), technician.getSpecialization());
+    }
+
+    static boolean matchesSpecialization(String issueCategory, String serviceType, String specialization) {
+        String skill = normalize(specialization);
+        if (skill.isEmpty()) return true;
+        if (skill.matches(".*\\b(general|all round|maintenance|multi skilled)\\b.*")) return true;
+        String category = normalize(issueCategory);
+        String service = normalize(serviceType);
+        if ((!category.isEmpty() && (skill.contains(category) || category.contains(skill))) ||
+                (!service.isEmpty() && (skill.contains(service) || service.contains(skill)))) return true;
+        Set<String> needed = skillDomains(category);
+        if (!needed.isEmpty()) return !Collections.disjoint(needed, skillDomains(skill));
+        // General lift faults and routine visits do not identify a particular component.
+        return category.isEmpty() || category.contains("lift") || category.contains("movement") ||
+                category.contains("noise") || category.contains("vibration") || category.contains("maintenance");
+    }
+
+    private static Set<String> skillDomains(String value) {
+        Set<String> domains = new HashSet<>();
+        if (value.matches(".*\\b(door|gate|lock|interlock|sensor)\\w*\\b.*")) domains.add("DOOR");
+        if (value.matches(".*\\b(power|electrical|wiring|control|panel|display|indicator|circuit)\\w*\\b.*")) domains.add("ELECTRICAL");
+        if (value.matches(".*\\b(hydraulic|oil|valve|cylinder)\\w*\\b.*")) domains.add("HYDRAULIC");
+        if (value.matches(".*\\b(traction|rope|motor|mechanical|pulley)\\w*\\b.*")) domains.add("TRACTION");
+        return domains;
+    }
+
+    private static String normalize(String value) {
         return value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
     }
 
@@ -334,7 +373,15 @@ public class WorkflowService {
             request.setCompletedAt(LocalDateTime.now()); assignment.setStatus(AssignmentStatus.COMPLETED);
         }
         if (to == RequestStatus.DIAGNOSIS && actor.getRole() == Role.TECHNICIAN) serviceCodes.requireVerified(id, ServiceCodeAction.START);
-        if (to == RequestStatus.REPAIR_IN_PROGRESS && financeAccess != null) financeAccess.requireWorkApproved(id);
+        if (to == RequestStatus.QUOTATION_REQUESTED) {
+            if (financeAccess == null) throw new WorkflowException(503, "Inspection review is temporarily unavailable");
+            financeAccess.requireSubmittedInspection(id);
+        }
+        if (to == RequestStatus.REPAIR_IN_PROGRESS) {
+            if (financeAccess == null) throw new WorkflowException(503, "Quotation approval is temporarily unavailable");
+            financeAccess.requireWorkApproved(id);
+            financeAccess.requireQuotationApproved(id);
+        }
         if (to == RequestStatus.CANCELLED && assignment != null) {
             assignment.setStatus(AssignmentStatus.RELEASED); assignment.setReleasedAt(LocalDateTime.now());
         }
@@ -352,6 +399,22 @@ public class WorkflowService {
         if (to == RequestStatus.COMPLETED) emails.serviceCompleted(request.getCustomer().getUser().getId(), request.getCustomer().getFullName(), request.getId(), request.getServiceId());
         Set<Long> statusRecipients = new HashSet<>(); statusRecipients.add(request.getCustomer().getUser().getId());
         if (assignment != null) statusRecipients.add(assignment.getTechnician().getUser().getId());
+        if (to == RequestStatus.QUOTATION_REQUESTED && notificationDb != null) {
+            var admins = notificationDb.queryForList("SELECT id FROM users WHERE role IN ('ADMIN','SUPER_ADMIN') AND is_active=TRUE", Long.class);
+            statusRecipients.addAll(admins);
+            Long requestId = request.getId(); String serviceId = request.getServiceId();
+            Runnable notifyAdmins = () -> admins.forEach(adminId -> {
+                try { notifications.createSystem(adminId,
+                        "Repair quotation requested",
+                        "Technician requested a repair quotation for " + serviceId + ". Review the inspection and prepare the quotation."); }
+                catch (RuntimeException failure) { log.warn("Could not notify admin {} about quotation request {}", adminId, requestId, failure); }
+            });
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { notifyAdmins.run(); }
+                });
+            else notifyAdmins.run();
+        }
         realtime.publish("SERVICE_REQUEST_STATUS_CHANGED", "SERVICE_REQUEST", request.getId(), request.getStatus().name(), statusRecipients);
         return detail(request, actor);
     }
@@ -451,9 +514,10 @@ public class WorkflowService {
             case ACCEPTED -> Set.of(RequestStatus.ON_THE_WAY, RequestStatus.CANCELLED);
             case ON_THE_WAY -> Set.of(RequestStatus.REACHED_SITE, RequestStatus.CANCELLED);
             case REACHED_SITE -> Set.of(RequestStatus.DIAGNOSIS, RequestStatus.CANCELLED);
-            case DIAGNOSIS -> Set.of(RequestStatus.REPAIR_IN_PROGRESS, RequestStatus.WAITING_FOR_PARTS, RequestStatus.CANCELLED);
+            case DIAGNOSIS -> Set.of(RequestStatus.QUOTATION_REQUESTED, RequestStatus.WAITING_FOR_PARTS, RequestStatus.CANCELLED);
+            case QUOTATION_REQUESTED -> Set.of(RequestStatus.REPAIR_IN_PROGRESS, RequestStatus.WAITING_FOR_PARTS, RequestStatus.CANCELLED);
             case REPAIR_IN_PROGRESS -> Set.of(RequestStatus.WAITING_FOR_PARTS, RequestStatus.TESTING, RequestStatus.CANCELLED);
-            case WAITING_FOR_PARTS -> Set.of(RequestStatus.REPAIR_IN_PROGRESS, RequestStatus.CANCELLED);
+            case WAITING_FOR_PARTS -> Set.of(RequestStatus.REPAIR_IN_PROGRESS, RequestStatus.QUOTATION_REQUESTED, RequestStatus.CANCELLED);
             case TESTING -> Set.of(RequestStatus.COMPLETED, RequestStatus.REPAIR_IN_PROGRESS, RequestStatus.CANCELLED);
             case COMPLETED, CANCELLED -> Set.of();
         };

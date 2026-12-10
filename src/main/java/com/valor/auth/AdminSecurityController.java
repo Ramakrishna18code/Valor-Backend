@@ -151,7 +151,9 @@ class AdminSecurityService {
 
     private AuditView view(AuditLog log) {
         return new AuditView(log.id, log.actorUserId, log.actorRole, log.action, log.entityType, log.entityId,
-                log.resultStatus, log.summary, log.beforeSummary, log.afterSummary, log.createdAt);
+                log.resultStatus, log.summary, log.beforeSummary, log.afterSummary,
+                log.createdAt == null ? null : log.createdAt.atZone(java.time.ZoneId.systemDefault())
+                        .withZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata")).toOffsetDateTime().toString());
     }
 
     private List<String> permissionCodes(String role) {

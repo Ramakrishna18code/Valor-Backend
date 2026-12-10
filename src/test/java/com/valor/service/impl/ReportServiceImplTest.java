@@ -30,7 +30,7 @@ class ReportServiceImplTest {
         when(requests.countByStatus(JobStatus.PENDING)).thenReturn(2L);
         when(requests.countByStatus(JobStatus.ASSIGNED)).thenReturn(3L);
         when(requests.countByStatus(JobStatus.COMPLETED)).thenReturn(4L);
-        when(requests.countByPriority(PriorityLevel.EMERGENCY)).thenReturn(5L);
+        when(requests.countByPriority(PriorityLevel.HIGH)).thenReturn(5L);
         when(inventory.countByStockQuantityLessThanEqual(0)).thenReturn(6L);
 
         ReportSummaryResponse result = new ReportServiceImpl(customers, lifts, requests, technicians, amcs,

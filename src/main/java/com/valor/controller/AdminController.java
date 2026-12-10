@@ -158,7 +158,7 @@ public class AdminController {
             .collect(Collectors.toList());
 
         List<ServiceRequestResponse> emergencyJobs = allRequests.stream()
-            .filter(job -> job.priority() != null && job.priority() == PriorityLevel.EMERGENCY)
+            .filter(job -> job.priority() != null && job.priority() == PriorityLevel.HIGH)
             .collect(Collectors.toList());
 
         AdminDashboardResponse response = new AdminDashboardResponse(

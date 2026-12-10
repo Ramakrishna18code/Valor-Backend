@@ -27,8 +27,11 @@ import static com.valor.commerce.ServiceQuotationDtos.*;
 @Service
 @Transactional
 class ServiceQuotationService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ServiceQuotationService.class);
     @org.springframework.beans.factory.annotation.Autowired(required=false) private FinanceAccess finance;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private AmcCoverageService coverage;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.valor.notifications.NotificationService notifications;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.valor.realtime.RealtimeEventService realtime;
     private final AssetIdentityAccess identities;
     private final ServiceQuotationRepository quotations;
     private final QuotationServiceRequestRepository requests;
@@ -128,7 +131,6 @@ class ServiceQuotationService {
         }
         BigDecimal taxAmount = BigDecimal.ZERO.setScale(2);
         BigDecimal totalAmount = subtotal;
-        if (totalAmount.signum() <= 0) throw new CommerceException(400, "All selected work is included in the maintenance plan. There is no customer charge to quote.");
 
         ServiceQuotation row = new ServiceQuotation();
         row.setQuotationNumber("PENDING-"+java.util.UUID.randomUUID().toString().replace("-",""));
@@ -164,6 +166,7 @@ class ServiceQuotationService {
         row.setQuotationNumber("VAL-QT-%06d".formatted(row.getId()));
         audit.record("SERVICE_QUOTATION_ISSUED", "SERVICE_QUOTATION", row.getId(),
                 "Issued service quotation for request=" + serviceRequestId + " total=" + totalAmount);
+        if (!draft) publishQuotationUpdate(row, true);
         return view(row);
     }
 
@@ -192,7 +195,14 @@ class ServiceQuotationService {
         if (input.quantity() == null || input.quantity() < 1 || input.quantity() > 1000) {
             throw new CommerceException(400, "Service quantity must be between 1 and 1000");
         }
-        String code = input.pricingCode().trim();
+        String code = clean(input.pricingCode(), 80);
+        if (code == null || "CUSTOM_QUOTE".equals(code)) {
+            BigDecimal unitAmount = amount(input.unitAmount(), "Enter a price for additional work");
+            String description = clean(input.description(), 500);
+            if (description == null || description.isBlank()) throw new CommerceException(400, "Describe the additional work");
+            BigDecimal lineAmount = unitAmount.multiply(BigDecimal.valueOf(input.quantity())).setScale(2, RoundingMode.UNNECESSARY);
+            return new CalculatedLine("CUSTOM_QUOTE", description, input.quantity(), unitAmount, lineAmount, "EXTRA");
+        }
         PricingCatalogue.Item item = catalogue.findByCode(code)
                 .orElseThrow(() -> new CommerceException(400, "Pricing catalogue item was not found"));
         if (!catalogue.approvedForFinancialUse(item)) {
@@ -216,21 +226,14 @@ class ServiceQuotationService {
         }
         switch (item.pricingType()) {
             case FIXED -> {
-                if (requestedAmount != null && requestedAmount.compareTo(item.fixedAmount()) != 0) {
-                    throw new CommerceException(400, "Unit amount must match the published catalogue price");
-                }
-                return item.fixedAmount();
+                return requestedAmount == null ? item.fixedAmount() : amount(requestedAmount, "Invalid admin price override");
             }
             case RANGE -> {
                 BigDecimal value = amount(requestedAmount, "A unit amount is required for range-priced services");
-                if (value.compareTo(item.minAmount()) < 0 || value.compareTo(item.maxAmount()) > 0) {
-                    throw new CommerceException(400, "Enter an amount within the approved catalogue range.");
-                }
                 return value;
             }
             case QUOTE_REQUIRED -> {
                 BigDecimal value = amount(requestedAmount, "A quoted unit amount is required");
-                if (value.signum() <= 0) throw new CommerceException(400, "Quoted unit amount must be greater than zero");
                 return value;
             }
             default -> throw new CommerceException(400, "Catalogue item is not available for a service quotation");
@@ -238,10 +241,15 @@ class ServiceQuotationService {
     }
 
     private String quotationDescription(String description, List<CalculatedLine> lines) {
-        if (description != null && !description.isBlank()) return clean(description, 500);
+        String disclaimer = " Subject to change after repair if any additional issues are found.";
+        if (description != null && !description.isBlank()) {
+            String note = description.trim();
+            if (note.endsWith(disclaimer.trim())) note = note.substring(0, note.length() - disclaimer.trim().length()).trim();
+            if (!note.isEmpty()) return clean(note, 500 - disclaimer.length()) + disclaimer;
+        }
         String joined = lines.stream().map(CalculatedLine::description).distinct()
                 .reduce((first, second) -> first + ", " + second).orElse("Service quotation");
-        return clean(joined, 500);
+        return clean(joined, 500 - disclaimer.length()) + disclaimer;
     }
 
     private record CalculatedLine(String pricingCode, String description, int quantity,
@@ -269,6 +277,7 @@ class ServiceQuotationService {
         if(!hasPlan)return lines;
         var adjusted = new java.util.ArrayList<CalculatedLine>();
         for(var line:lines){
+            if ("EXTRA".equals(line.coverageScope())) { adjusted.add(line); continue; }
             if(line.coverageScope()==null||!List.of("VISIT","LABOUR","PARTS").contains(line.coverageScope()))
                 throw new CommerceException(409,"Choose visit, labour or parts for each service line before saving this quotation");
             var catalogueItem=catalogue.findByCode(line.pricingCode());
@@ -280,7 +289,7 @@ class ServiceQuotationService {
             if(catalogueItem.isPresent()&&List.of("REPAIR_SPARE_PART","MODERNIZATION_UPGRADE").contains(catalogueItem.get().category())){
                 String labour=coverageOutcome(requestId,"LABOUR",date);
                 String parts=coverageOutcome(requestId,"PARTS",date);
-                if("COVERED".equals(labour)&&"COVERED".equals(parts)) {
+                if(!"EXCLUDED".equals(labour)&&!"EXCLUDED".equals(parts)) {
                     adjusted.add(new CalculatedLine(line.pricingCode(),line.description(),line.quantity(),line.unitAmount(),BigDecimal.ZERO.setScale(2),line.coverageScope()));
                     continue;
                 }
@@ -294,7 +303,10 @@ class ServiceQuotationService {
                 adjusted.add(new CalculatedLine(line.pricingCode(),line.description(),line.quantity(),line.unitAmount(),BigDecimal.ZERO.setScale(2),line.coverageScope()));
                 continue;
             }
-            if("UNCONFIRMED".equals(outcome))throw new CommerceException(409,"Review the maintenance plan coverage for this work before sharing a price");
+            if("UNCONFIRMED".equals(outcome)) {
+                adjusted.add(new CalculatedLine(line.pricingCode(),line.description(),line.quantity(),line.unitAmount(),BigDecimal.ZERO.setScale(2),line.coverageScope()));
+                continue;
+            }
             adjusted.add(line);
         }
         return adjusted;
@@ -331,6 +343,7 @@ class ServiceQuotationService {
             if(finance!=null){relinkReplacementWorkApprovals(row);finance.db.update("UPDATE service_work_approvals SET status='REJECTED' WHERE quotation_id=? AND status='AWAITING_CUSTOMER'",id);}
             audit.record("SERVICE_QUOTATION_DECLINED", "SERVICE_QUOTATION", row.getId(),
                     "Customer declined service quotation");
+            publishQuotationUpdate(row, false);
             return view(row);
         }
 
@@ -340,7 +353,7 @@ class ServiceQuotationService {
             throw new CommerceException(409, "A quotation has already been accepted for this service request");
         }
         verifyStoredCoverage(row);
-        if (row.getInvoice() == null && !issueMilestones(row)) {
+        if (row.getTotalAmount().signum() > 0 && row.getInvoice() == null && !issueMilestones(row)) {
             Invoice invoice = new Invoice();
             invoice.setCustomer(row.getCustomer());
             invoice.setServiceRequest(row.getServiceRequest());
@@ -371,7 +384,8 @@ class ServiceQuotationService {
         quotations.flush();
         if(finance!=null){relinkReplacementWorkApprovals(row);finance.db.update("UPDATE service_work_approvals SET status='APPROVED' WHERE quotation_id=? AND status='AWAITING_CUSTOMER'",id);finance.event(row.getServiceRequest().getId(),"QUOTATION_ACCEPTED",row.getQuotationNumber()+" terms="+row.getApprovedTermsHash());}
         audit.record("SERVICE_QUOTATION_ACCEPTED", "SERVICE_QUOTATION", row.getId(),
-                "Customer accepted quotation and invoice=" + row.getInvoice().getId());
+                "Customer accepted quotation and invoice=" + (row.getInvoice() == null ? "AMC covered" : row.getInvoice().getId()));
+        publishQuotationUpdate(row, false);
         return view(row);
     }
 
@@ -385,7 +399,33 @@ class ServiceQuotationService {
             if("REPLACEMENT".equals(row.getRevisionKind())){if(parent.getStatus()==ServiceQuotationStatus.ACCEPTED)throw new CommerceException(409,"Accepted terms cannot be replaced; create additional scope instead");parent.setStatus(ServiceQuotationStatus.CANCELLED);}
             else if(parent.getStatus()!=ServiceQuotationStatus.ACCEPTED)throw new CommerceException(409,"Additional scope requires accepted original terms");}
         if(finance!=null)relinkReplacementWorkApprovals(row);
-        row.setReleaseStatus("RELEASED");row.setReleasedAt(java.time.LocalDateTime.now());quotations.flush();audit.record("SERVICE_QUOTATION_RELEASED","SERVICE_QUOTATION",id,"Released version="+row.getVersionNumber());return view(row);
+        row.setReleaseStatus("RELEASED");row.setReleasedAt(java.time.LocalDateTime.now());quotations.flush();audit.record("SERVICE_QUOTATION_RELEASED","SERVICE_QUOTATION",id,"Released version="+row.getVersionNumber());publishQuotationUpdate(row,true);return view(row);
+    }
+    private void publishQuotationUpdate(ServiceQuotation row, boolean customerNotice) {
+        if (finance == null || (notifications == null && realtime == null)) return;
+        Long jobId = row.getServiceRequest().getId(), quotationId = row.getId();
+        Long customerId = row.getCustomer().getUser().getId();
+        String number = row.getQuotationNumber(), status = row.getStatus().name();
+        var technicianIds = finance.db.queryForList("SELECT u.id FROM users u JOIN technician_profiles t ON t.user_id=u.id JOIN technician_assignments a ON a.technician_id=t.id WHERE a.service_request_id=? AND a.status IN ('ASSIGNED','ACCEPTED','COMPLETED')", Long.class, jobId);
+        if (realtime != null) {
+            var recipients = new java.util.HashSet<Long>(technicianIds);
+            recipients.add(customerId);
+            realtime.publish("SERVICE_QUOTATION_CHANGED", "SERVICE_REQUEST", jobId, status, recipients);
+        }
+        Runnable send = () -> {
+            try {
+                if (notifications != null && customerNotice)
+                    notifications.createSystemOnce(customerId, "QUOTATION_RELEASED_" + quotationId, "Repair quotation ready", "Review and approve " + number + " before repair starts.");
+                if (notifications != null && !customerNotice)
+                    for (Long technicianId : technicianIds)
+                        notifications.createSystemOnce(technicianId, "QUOTATION_DECISION_" + quotationId, "Quotation " + status.toLowerCase(Locale.ROOT), number + " is " + status.toLowerCase(Locale.ROOT) + ".");
+            } catch (RuntimeException failure) { log.warn("Could not deliver quotation notification {}", quotationId, failure); }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+                @Override public void afterCommit() { send.run(); }
+            });
+        else send.run();
     }
     private void relinkReplacementWorkApprovals(ServiceQuotation replacement){
         if(finance==null||!"REPLACEMENT".equals(replacement.getRevisionKind()))return;

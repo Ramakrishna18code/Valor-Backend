@@ -1,6 +1,7 @@
 package com.valor.workflow;
 
 import com.valor.workflow.ChecklistDtos.JobChecklistView;
+import com.valor.commerce.CommerceException;
 import com.valor.response.ApiResponse;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
@@ -35,6 +36,8 @@ class WorkflowErrorHandler {
 
     @ExceptionHandler(WorkflowException.class)
     ResponseEntity<ApiResponse<Object>> workflow(WorkflowException error) { return response(error.status, error.getMessage()); }
+    @ExceptionHandler(CommerceException.class)
+    ResponseEntity<ApiResponse<Object>> commerce(CommerceException error) { return response(error.getStatus(), error.getMessage()); }
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiResponse<Object>> invalidFields(MethodArgumentNotValidException error) {
         String fields = error.getBindingResult().getFieldErrors().stream()

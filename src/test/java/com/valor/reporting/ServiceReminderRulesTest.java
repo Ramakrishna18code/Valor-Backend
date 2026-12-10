@@ -10,11 +10,11 @@ class ServiceReminderRulesTest {
 
     @Test void overdueAndEmergencyTakePrecedenceOverDateWindows() {
         assertEquals("CRITICAL", ServiceReminderService.priority("ASSIGNED","MEDIUM",today.minusDays(1),today,settings));
-        assertEquals("CRITICAL", ServiceReminderService.priority("PENDING","EMERGENCY",today.plusDays(7),today,settings));
+        assertEquals("CRITICAL", ServiceReminderService.priority("PENDING","HIGH",today.plusDays(7),today,settings));
         assertEquals("HIGH", ServiceReminderService.priority("ASSIGNED","MEDIUM",today,today,settings));
         assertEquals("MEDIUM", ServiceReminderService.priority("ASSIGNED","MEDIUM",today.plusDays(3),today,settings));
         assertEquals("NORMAL", ServiceReminderService.priority("ASSIGNED","MEDIUM",today.plusDays(4),today,settings));
-        assertEquals("NORMAL", ServiceReminderService.priority("COMPLETED","EMERGENCY",today.minusDays(3),today,settings));
+        assertEquals("NORMAL", ServiceReminderService.priority("COMPLETED","HIGH",today.minusDays(3),today,settings));
     }
 
     @Test void nonAmcWorkflowStagesFollowStoredQuotationAndAssignmentStates() {

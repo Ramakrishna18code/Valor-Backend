@@ -126,8 +126,8 @@ class Phase1ContractTest {
         assertTrue(schemas.get("CreateRequest").at("/properties/customerProfileId/description").asText().contains("CUSTOMER"));
         assertTrue(schemas.get("CreateRequest").at("/properties/internalAdminNotes/description").asText().contains("rejected"));
         assertTrue(schemas.get("Detail").at("/properties/activeAssignment/nullable").asBoolean());assertTrue(schemas.get("Detail").at("/properties/report/nullable").asBoolean());
-        assertEquals(Set.of("PENDING","ASSIGNED","ACCEPTED","ON_THE_WAY","REACHED_SITE","DIAGNOSIS","REPAIR_IN_PROGRESS","WAITING_FOR_PARTS","TESTING","COMPLETED","CANCELLED"),values(schemas.get("StatusRequest").at("/properties/toStatus/enum")));
-        assertEquals(Set.of("LOW","MEDIUM","HIGH","EMERGENCY"),values(schemas.get("CreateRequest").at("/properties/priority/enum")));
+        assertEquals(Set.of("PENDING","ASSIGNED","ACCEPTED","ON_THE_WAY","REACHED_SITE","DIAGNOSIS","QUOTATION_REQUESTED","REPAIR_IN_PROGRESS","WAITING_FOR_PARTS","TESTING","COMPLETED","CANCELLED"),values(schemas.get("StatusRequest").at("/properties/toStatus/enum")));
+        assertEquals(Set.of("LOW","MEDIUM","HIGH"),values(schemas.get("CreateRequest").at("/properties/priority/enum")));
         assertEquals(Set.of("ROUTINE_MAINTENANCE","BREAKDOWN","EMERGENCY","INSPECTION","INSTALLATION","MODERNIZATION"),values(schemas.get("CreateRequest").at("/properties/serviceType/enum")));
         assertEquals(Set.of("ASSIGNED","ACCEPTED","REJECTED","RELEASED","COMPLETED"),values(schemas.get("AssignmentView").at("/properties/status/enum")));
         Set<String> ids=new HashSet<>();doc.get("paths").fields().forEachRemaining(e->{if(e.getKey().startsWith("/api/v1"))e.getValue().forEach(op->{

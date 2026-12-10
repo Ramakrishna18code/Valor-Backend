@@ -151,15 +151,16 @@ class FinanceWorkflowIntegrationTest {
         assertEquals("EXCLUDED",coverage.preview(lift,"BREAKDOWN","VISIT",LocalDate.now()).get("outcome"));
     }
 
-    @Test void coveredAmcWorkCannotBeQuotedAsPaid(){
+    @Test void coveredAmcWorkProducesZeroAmountQuotation(){
         long lift=((Number)a.one("SELECT lift_id FROM service_requests WHERE id=?",job).get("liftId")).longValue();
         long contract=a.insert("INSERT INTO amc_contracts(lift_id,amc_number,plan,start_date,end_date,status) VALUES(?,?,?, ?,?,'ACTIVE')",lift,UUID.randomUUID().toString(),"Standard",LocalDate.now().minusDays(1),LocalDate.now().plusDays(10));
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","VISIT",true,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Visit included"));
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","LABOUR",false,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Labour charged separately"));
         coverage.saveEntitlement(contract,new AmcCoverageService.Entitlement("BREAKDOWN","PARTS",false,LocalDate.now().minusDays(1),LocalDate.now().plusDays(10),"Parts charged separately"));
         coverage.capture(job,"VISIT",LocalDate.now());
-        CommerceException coveredWork=assertThrows(CommerceException.class,()->quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("STANDARD_BREAKDOWN_CALLOUT",null,1,null,"VISIT")))));
-        assertTrue(coveredWork.getMessage().contains("no customer charge"));
+        var coveredWork=quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("STANDARD_BREAKDOWN_CALLOUT",null,1,null,"VISIT"))));
+        assertEquals(new BigDecimal("0.00"),coveredWork.totalAmount());
+        assertEquals("RELEASED",quotations.release(coveredWork.id()).releaseStatus());
         assertThrows(CommerceException.class,()->quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null)))));
         assertThrows(CommerceException.class,()->quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null,"VISIT")))));
         var parts=quotations.draft(job,new ServiceQuotationDtos.Create(null,null,null,BigDecimal.ZERO,"INR",null,List.of(new ServiceQuotationDtos.LineItemCreate("DOOR_ROLLER_REPLACEMENT",null,1,null,"PARTS"))));
@@ -282,7 +283,7 @@ class FinanceWorkflowIntegrationTest {
         actor.set(technician);
         jobs.inspect(job,new ServiceFinanceWorkflow.Inspection("Fault",null,null,null,null,null,null,null,null,List.of(),null,true));
         actor.set(customer);assertTrue(((List<?>)jobs.view(job).get("inspections")).isEmpty());actor.set(technician);
-        var input=new ServiceFinanceWorkflow.Inspection("Fault","Unsafe brake","Worn brake","CRITICAL","UNSAFE","Replace brake","Two technicians",90,null,List.of(attachment));
+        var input=new ServiceFinanceWorkflow.Inspection("Fault","Unsafe brake","Worn brake","CRITICAL","UNSAFE","Replace brake","Two technicians",90,null,List.of(attachment),true,false);
         jobs.inspect(job,input);
         assertEquals(1,a.count("SELECT COUNT(*) FROM service_inspections WHERE service_request_id=?",job));
         assertThrows(CommerceException.class,()->a.requireAttachmentDeletable(job,attachment));

@@ -27,11 +27,11 @@ final class ServiceQuotationDtos {
     ) implements CommerceDtos.StrictInput {}
 
     record LineItemCreate(
-            @NotBlank @Size(max = 80) String pricingCode,
+            @Size(max = 80) String pricingCode,
             @Size(max = 500) String description,
             @NotNull @jakarta.validation.constraints.Positive @jakarta.validation.constraints.Max(1000) Integer quantity,
             @Digits(integer = 10, fraction = 2) BigDecimal unitAmount,
-            @Pattern(regexp = "VISIT|LABOUR|PARTS") String coverageScope
+            @Pattern(regexp = "VISIT|LABOUR|PARTS|EXTRA") String coverageScope
     ) implements CommerceDtos.StrictInput {
         LineItemCreate(String pricingCode,String description,Integer quantity,BigDecimal unitAmount){this(pricingCode,description,quantity,unitAmount,null);}
     }

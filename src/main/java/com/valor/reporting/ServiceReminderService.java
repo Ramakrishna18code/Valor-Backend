@@ -112,7 +112,7 @@ public class ServiceReminderService {
             case "pendingAssignments" -> "ASSIGNMENT_PENDING".equals(row.stage()) || "EMERGENCY".equals(row.stage());
             case "amcDueSoon" -> "AMC".equals(row.serviceType()) && !terminal(row) && row.scheduledDate() != null && !row.scheduledDate().isAfter(today.plusDays(settings.upcomingDays()));
             case "customerFollowUps" -> "CUSTOMER_APPROVAL".equals(row.stage()) || "PAYMENT_FOLLOW_UP".equals(row.stage());
-            case "emergencies" -> "SERVICE_REQUEST".equals(row.sourceType()) && "EMERGENCY".equals(row.requestPriority()) && !terminal(row);
+            case "emergencies" -> "SERVICE_REQUEST".equals(row.sourceType()) && "HIGH".equals(row.requestPriority()) && !terminal(row);
             default -> true;
         }).filter(row -> from == null || row.scheduledDate() != null && !row.scheduledDate().isBefore(from))
           .filter(row -> to == null || row.scheduledDate() != null && !row.scheduledDate().isAfter(to))
@@ -144,7 +144,7 @@ public class ServiceReminderService {
                 count(rows, r -> "AMC".equals(r.serviceType()) && !terminal(r) && r.scheduledDate() != null
                         && !r.scheduledDate().isAfter(today.plusDays(settings.upcomingDays()))),
                 count(rows, r -> "CUSTOMER_APPROVAL".equals(r.stage()) || "PAYMENT_FOLLOW_UP".equals(r.stage())),
-                count(rows, r -> "SERVICE_REQUEST".equals(r.sourceType()) && "EMERGENCY".equals(r.requestPriority()) && !terminal(r)),
+                count(rows, r -> "SERVICE_REQUEST".equals(r.sourceType()) && "HIGH".equals(r.requestPriority()) && !terminal(r)),
                 count(rows, r -> "ACCEPTANCE_PENDING".equals(r.stage())),
                 count(rows, r -> "IN_PROGRESS".equals(r.stage())),
                 count(rows, r -> !terminal(r)));
@@ -238,7 +238,7 @@ public class ServiceReminderService {
     static String stage(String status, String requestPriority, LocalDate due, String assignment, String quote, String invoice) {
         if ("COMPLETED".equals(status)) return "ISSUED".equals(invoice) ? "PAYMENT_FOLLOW_UP" : "COMPLETED";
         if ("CANCELLED".equals(status)) return "CANCELLED";
-        if ("EMERGENCY".equals(requestPriority) && assignment == null) return "EMERGENCY";
+        if ("HIGH".equals(requestPriority) && assignment == null) return "EMERGENCY";
         if ("ISSUED".equals(quote)) return "CUSTOMER_APPROVAL";
         if (assignment == null && "ACCEPTED".equals(quote)) return "ASSIGNMENT_PENDING";
         if (assignment == null && "PENDING".equals(status)) return quote == null ? "NEW_REQUEST" : "ASSIGNMENT_PENDING";
@@ -249,7 +249,7 @@ public class ServiceReminderService {
     }
     static String priority(String status, String requestPriority, LocalDate due, LocalDate today, Settings settings) {
         if ("COMPLETED".equals(status) || "CANCELLED".equals(status)) return "NORMAL";
-        if ("EMERGENCY".equals(requestPriority) || due != null && due.isBefore(today)) return "CRITICAL";
+        if ("HIGH".equals(requestPriority) || due != null && due.isBefore(today)) return "CRITICAL";
         if (today.equals(due)) return "HIGH";
         if (due != null && !due.isAfter(today.plusDays(settings.mediumDays()))) return "MEDIUM";
         return "NORMAL";
@@ -275,7 +275,7 @@ public class ServiceReminderService {
         if (!"SERVICE_REQUEST".equals(event.entityType()) || !Set.of("SERVICE_REQUEST_CREATED","JOB_ASSIGNMENT_CHANGED","SERVICE_REQUEST_STATUS_CHANGED").contains(event.type())) return;
         if ("SERVICE_REQUEST_CREATED".equals(event.type())) {
             var priorities = db.queryForList("SELECT priority FROM service_requests WHERE id=?", String.class, event.entityId());
-            if (priorities.isEmpty() || !"EMERGENCY".equals(priorities.getFirst())) return;
+            if (priorities.isEmpty() || !"HIGH".equals(priorities.getFirst())) return;
         }
         eventScan.executeWithoutResult(status -> scan());
     }

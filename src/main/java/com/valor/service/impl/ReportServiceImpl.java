@@ -45,7 +45,7 @@ public class ReportServiceImpl implements ReportService {
         long pendingJobs = serviceRequestRepository.countByStatus(JobStatus.PENDING)
                 + serviceRequestRepository.countByStatus(JobStatus.ASSIGNED);
         long completedJobs = serviceRequestRepository.countByStatus(JobStatus.COMPLETED);
-        long emergencyJobs = serviceRequestRepository.countByPriority(com.valor.enums.PriorityLevel.EMERGENCY);
+        long emergencyJobs = serviceRequestRepository.countByPriority(com.valor.enums.PriorityLevel.HIGH);
         long lowStockItems = inventoryRepository.countByStockQuantityLessThanEqual(0);
         long totalNotifications = notificationRepository.count();
         long totalPayments = paymentRepository.count();

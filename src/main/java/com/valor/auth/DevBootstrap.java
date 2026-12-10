@@ -181,7 +181,7 @@ class DevBootstrap {
   private void seedGopiRequestBundle(User admin, CustomerProfile customer, Lift lift, AmcContract amc, TechnicianProfile technician, int sequence, RequestStatus status, WorkflowServiceType type) {
     ServiceRequest request = new ServiceRequest(); request.setCustomer(customer); request.setLift(lift); request.setServiceId("GOPI-SR-2026-%03d".formatted(sequence));
     request.setTitle(type == WorkflowServiceType.EMERGENCY ? "Emergency breakdown response" : type.name().replace('_', ' ')); request.setDescription("Seeded Gopi demo service request for full customer app validation.");
-    request.setIssueCategory(type == WorkflowServiceType.INSTALLATION ? "Installation" : "Lift service"); request.setPriority(type == WorkflowServiceType.EMERGENCY ? RequestPriority.EMERGENCY : sequence % 2 == 0 ? RequestPriority.HIGH : RequestPriority.MEDIUM);
+    request.setIssueCategory(type == WorkflowServiceType.INSTALLATION ? "Installation" : "Lift service"); request.setPriority(type == WorkflowServiceType.EMERGENCY ? RequestPriority.HIGH : sequence % 2 == 0 ? RequestPriority.HIGH : RequestPriority.MEDIUM);
     request.setStatus(status); request.setServiceType(type); request.setCustomerRemarks("Customer demo data"); request.setTechnicianRemarks(status == RequestStatus.REACHED_SITE ? "Technician arrived at site." : null);
     request.setServiceRequestedAt(LocalDateTime.now().minusDays(8L - sequence)); request.setPreferredVisitDate(LocalDate.now().plusDays(sequence % 3)); request.setPreferredTimeSlot("10:00 AM - 12:00 PM"); request.setEstimatedCompletionMinutes(90);
     if (status == RequestStatus.COMPLETED) request.setCompletedAt(LocalDateTime.now().minusDays(1)); persistSeedRequest(request);
@@ -280,7 +280,7 @@ class DevBootstrap {
       default -> "Routine maintenance service";
     });
     request.setDescription("Ananya seeded customer journey request covering app UI states."); request.setIssueCategory(type.name().replace('_', ' '));
-    request.setPriority(type == WorkflowServiceType.EMERGENCY ? RequestPriority.EMERGENCY : sequence % 4 == 0 ? RequestPriority.HIGH : RequestPriority.MEDIUM);
+    request.setPriority(type == WorkflowServiceType.EMERGENCY ? RequestPriority.HIGH : sequence % 4 == 0 ? RequestPriority.HIGH : RequestPriority.MEDIUM);
     request.setStatus(status); request.setServiceType(type); request.setCustomerRemarks("Seeded Ananya customer note for mobile testing.");
     request.setTechnicianRemarks(EnumSet.of(RequestStatus.REACHED_SITE, RequestStatus.REPAIR_IN_PROGRESS, RequestStatus.TESTING).contains(status) ? "Technician update is visible for this request." : null);
     request.setServiceRequestedAt(visitDate.atTime(9, 15).minusDays(sequence <= 2 ? 1 : 3)); request.setPreferredVisitDate(visitDate); request.setPreferredTimeSlot(sequence % 2 == 0 ? "01:00 PM - 03:00 PM" : "10:00 AM - 12:00 PM"); request.setEstimatedCompletionMinutes(60 + sequence * 10);
@@ -362,7 +362,7 @@ class DevBootstrap {
     request.setTitle(type == WorkflowServiceType.EMERGENCY ? "Emergency lift not responding" : sequence % 2 == 0 ? "Elevator not working" : "Routine maintenance visit");
     request.setDescription(sequence % 2 == 0 ? "Lift is making unusual noise during operation. Please check and service." : "Carry standard service kit. Check door sensors and lubrication.");
     request.setIssueCategory(type == WorkflowServiceType.INSPECTION ? "Inspection" : type == WorkflowServiceType.EMERGENCY ? "Emergency" : "Lift service");
-    request.setPriority(type == WorkflowServiceType.EMERGENCY ? RequestPriority.EMERGENCY : sequence == 3 ? RequestPriority.HIGH : RequestPriority.MEDIUM);
+    request.setPriority(type == WorkflowServiceType.EMERGENCY ? RequestPriority.HIGH : sequence == 3 ? RequestPriority.HIGH : RequestPriority.MEDIUM);
     request.setStatus(status); request.setServiceType(type); request.setCustomerRemarks("Customer requested careful inspection and clean work area.");
     request.setTechnicianRemarks(status == RequestStatus.REACHED_SITE ? "Reached site and waiting for arrival OTP." : null);
     request.setServiceRequestedAt(LocalDateTime.now().minusDays(sequence)); request.setPreferredVisitDate(LocalDate.now().plusDays(sequence % 3));
