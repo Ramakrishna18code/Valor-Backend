@@ -18,7 +18,7 @@ class StaffController {
     record Create(@NotBlank @Size(max=254) String email,
                   @Schema(accessMode=Schema.AccessMode.WRITE_ONLY, format="password")
                   @Size(max=72) String password,
-                  @Schema(implementation=String.class, allowableValues={"ADMIN","TECHNICIAN"}, example="TECHNICIAN")
+                  @Schema(implementation=String.class, allowableValues={"ADMIN","SUPER_ADMIN","TECHNICIAN"}, example="TECHNICIAN")
                   @NotNull Role role,
                   @Schema(description="Required for TECHNICIAN provisioning; inapplicable for ADMIN (omit). Current runtime permits omission.")
                   @Size(max=50) String employeeId,
@@ -32,7 +32,7 @@ class StaffController {
         @JsonAnySetter public void unknown(String key, JsonNode value) { throw new IllegalArgumentException("Unsupported field"); }
     }
     @Schema(name="StaffResponse")
-    record View(Long userId, String email, @Schema(implementation=String.class,allowableValues={"ADMIN","TECHNICIAN"},example="TECHNICIAN") Role role, boolean active, Long technicianProfileId,
+    record View(Long userId, String email, @Schema(implementation=String.class,allowableValues={"ADMIN","SUPER_ADMIN","TECHNICIAN"},example="TECHNICIAN") Role role, boolean active, Long technicianProfileId,
                 String employeeId, String assignedArea, String specialization, @Schema(allowableValues={"AVAILABLE","BUSY","OFF_DUTY","ON_LEAVE"}) String availabilityStatus) {}
     @Operation(operationId="createStaff")
     @PostMapping ApiResponse<View> create(@Valid @RequestBody Create input) {

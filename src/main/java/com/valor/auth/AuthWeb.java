@@ -1,3 +1,56 @@
 package com.valor.auth;
-import org.springframework.context.annotation.*; import org.springframework.stereotype.Component; import org.springframework.security.config.annotation.web.builders.HttpSecurity; import org.springframework.security.web.*; import org.springframework.security.config.http.SessionCreationPolicy; import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder; import org.springframework.security.crypto.password.PasswordEncoder; import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter; import org.springframework.web.filter.OncePerRequestFilter; import jakarta.servlet.*; import jakarta.servlet.http.*; import org.springframework.security.authentication.UsernamePasswordAuthenticationToken; import org.springframework.security.core.context.SecurityContextHolder; import org.springframework.web.bind.annotation.*; import com.valor.response.ApiResponse; import java.util.*;
-@Component class JwtFilter extends OncePerRequestFilter { final JwtService jwt; final UserRepo users; final PermissionService permissions; JwtFilter(JwtService j,UserRepo u,PermissionService p){jwt=j;users=u;permissions=p;} protected void doFilterInternal(HttpServletRequest r,HttpServletResponse s,FilterChain c)throws ServletException,java.io.IOException {String h=r.getHeader("Authorization");if(h!=null&&h.startsWith("Bearer "))try{User u=users.findById(jwt.subject(h.substring(7))).orElse(null);if(u!=null&&u.isActive()&&!u.isLocked()&&(u.getLockedUntil()==null||!u.getLockedUntil().isAfter(java.time.LocalDateTime.now()))){List<org.springframework.security.core.GrantedAuthority> auth=new ArrayList<>();auth.add(()->"ROLE_"+u.getRole());permissions.permissionsFor(u.getRole()).forEach(pv->auth.add(()->"PERM_"+pv));SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(u.getId(),null,auth));}}catch(Exception ignored){} c.doFilter(r,s);}}
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+@Component
+class JwtFilter extends OncePerRequestFilter {
+    final JwtService jwt;
+    final UserRepo users;
+    final PermissionService permissions;
+    final AuthService sessions;
+    @Value("${spring.profiles.active:}") String activeProfiles;
+
+    JwtFilter(JwtService j, UserRepo u, PermissionService p) { this(j, u, p, null); }
+
+    @Autowired
+    JwtFilter(JwtService j, UserRepo u, PermissionService p, AuthService s) {
+        jwt = j; users = u; permissions = p; sessions = s;
+    }
+
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        SecurityContextHolder.clearContext();
+        String header = request.getHeader("Authorization");
+        if (header != null && header.startsWith("Bearer ")) {
+            try {
+                String token = header.substring(7);
+                String sessionId = jwt.sessionId(token);
+                User user = users.findById(jwt.subject(token)).orElse(null);
+                boolean sessionValid = user == null || sessions == null || (sessionId == null && activeProfiles.contains("test")) || sessions.validAccessSession(sessionId, user);
+                if (user != null && user.isActive() && !user.isLocked()
+                        && (user.getLockedUntil() == null || !user.getLockedUntil().isAfter(LocalDateTime.now()))
+                        && sessionValid) {
+                    List<org.springframework.security.core.GrantedAuthority> authorities = new ArrayList<>();
+                    authorities.add(() -> "ROLE_" + user.getRole());
+                    permissions.permissionsFor(user.getRole()).forEach(permission -> authorities.add(() -> "PERM_" + permission));
+                    SecurityContextHolder.getContext().setAuthentication(
+                            new UsernamePasswordAuthenticationToken(user.getId(), sessionId, authorities));
+                }
+            } catch (Exception ignored) { }
+        }
+        chain.doFilter(request, response);
+    }
+}

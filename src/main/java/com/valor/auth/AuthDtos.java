@@ -28,10 +28,12 @@ final class AuthDtos {
     record TechnicianSummary(Long id,String employeeId,String assignedArea,String specialization,
         @Schema(allowableValues={"AVAILABLE","BUSY","OFF_DUTY","ON_LEAVE"}) String availabilityStatus,boolean active) {}
     record CurrentUser(Long userId,Role role,String email,String phone,
-        @Schema(nullable=true) CustomerSummary customerProfile,@Schema(nullable=true) TechnicianSummary technicianProfile) {}
+        @Schema(nullable=true) CustomerSummary customerProfile,@Schema(nullable=true) TechnicianSummary technicianProfile,
+        LocalDateTime authenticatedAt, LocalDateTime sessionExpiresAt) {}
     record Authentication(String accessToken,String refreshToken,Role role,Long userId,
-        @Schema(nullable=true) CustomerSummary customerProfile,@Schema(nullable=true) TechnicianSummary technicianProfile) {}
-    record Rotation(String accessToken,String refreshToken) {}
+        @Schema(nullable=true) CustomerSummary customerProfile,@Schema(nullable=true) TechnicianSummary technicianProfile,
+        LocalDateTime authenticatedAt, LocalDateTime sessionExpiresAt) {}
+    record Rotation(String accessToken,String refreshToken,LocalDateTime authenticatedAt,LocalDateTime sessionExpiresAt) {}
     record OtpSent(Long requestId,LocalDateTime expiresAt,boolean developmentOnly,
         @Schema(nullable=true,description="Development/test profiles only; never a production delivery claim") String otp) {}
 }

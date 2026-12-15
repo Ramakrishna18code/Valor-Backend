@@ -29,7 +29,7 @@ class StaffService {
     }
     StaffController.View create(StaffController.Create input) {
         actor();
-        if(input.role()!=Role.ADMIN && input.role()!=Role.TECHNICIAN) throw new IllegalArgumentException("Invalid staff role");
+        if(input.role()!=Role.ADMIN && input.role()!=Role.SUPER_ADMIN && input.role()!=Role.TECHNICIAN) throw new IllegalArgumentException("Invalid staff role");
         String email=auth.normEmail(input.email());
         if(email==null || !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || input.password()!=null
                 && !input.password().isBlank() && input.password().getBytes(StandardCharsets.UTF_8).length>72)

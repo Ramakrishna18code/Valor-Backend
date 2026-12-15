@@ -18,13 +18,14 @@ class AuthController {
         this.auth=auth;this.identities=identities;this.customers=customers;this.technicians=technicians;this.env=env;this.emailRegistrations=emailRegistrations;
     }
     private ApiResponse<Authentication> ok(User user) {
-        String[] tokens=auth.session(user);CurrentUser me=summary(user);
-        return ApiResponse.success("Authenticated",new Authentication(tokens[0],tokens[1],user.getRole(),user.getId(),me.customerProfile(),me.technicianProfile()),200);
+        SessionResult tokens=auth.sessionDetails(user);CurrentUser me=summary(user, tokens.authenticatedAt(), tokens.sessionExpiresAt());
+        return ApiResponse.success("Authenticated",new Authentication(tokens.accessToken(),tokens.refreshToken(),user.getRole(),user.getId(),me.customerProfile(),me.technicianProfile(),tokens.authenticatedAt(),tokens.sessionExpiresAt()),200);
     }
-    private CurrentUser summary(User u) {
+    private CurrentUser summary(User u) { SessionMetadata session=auth.metadata(identities.sessionId(),u); return summary(u,session.authenticatedAt(),session.sessionExpiresAt()); }
+    private CurrentUser summary(User u,java.time.LocalDateTime authenticatedAt,java.time.LocalDateTime sessionExpiresAt) {
         CustomerSummary customer=customers.findByUserId(u.getId()).map(p->new CustomerSummary(p.id,p.fullName,u.getEmail(),u.getPhone(),p.alternatePhone,p.companyName,p.address,p.status,p.active,p.referralCode)).orElse(null);
         TechnicianSummary technician=technicians.findByUserId(u.getId()).map(p->new TechnicianSummary(p.id,p.employeeId,p.assignedArea,p.specialization,p.availabilityStatus,p.active)).orElse(null);
-        return new CurrentUser(u.getId(),u.getRole(),u.getEmail(),u.getPhone(),customer,technician);
+        return new CurrentUser(u.getId(),u.getRole(),u.getEmail(),u.getPhone(),customer,technician,authenticatedAt,sessionExpiresAt);
     }
     @Operation(operationId="register")
     @PostMapping("/auth/register") ApiResponse<Authentication> register(@Valid @RequestBody Registration r) {
@@ -62,7 +63,7 @@ class AuthController {
     @PostMapping("/auth/otp/verify") ApiResponse<Authentication> verifyOtp(@Valid @RequestBody OtpVerify r) {return ok(auth.verifyOtpRequest(r.phone(),r.otp(),r.requestId()));}
     @Operation(operationId="refresh")
     @PostMapping("/auth/refresh") ApiResponse<Rotation> refresh(@Valid @RequestBody Refresh r) {
-        String[] tokens=auth.refresh(r.refreshToken());return ApiResponse.success("Token refreshed",new Rotation(tokens[0],tokens[1]),200);
+        SessionResult tokens=auth.refreshDetails(r.refreshToken());return ApiResponse.success("Token refreshed",new Rotation(tokens.accessToken(),tokens.refreshToken(),tokens.authenticatedAt(),tokens.sessionExpiresAt()),200);
     }
     @Operation(operationId="setPassword")
     @PostMapping("/auth/set-password") ApiResponse<Void> setPassword(@Valid @RequestBody SetPassword r) {
@@ -70,6 +71,7 @@ class AuthController {
     }
     @Operation(operationId="logout")
     @PostMapping("/auth/logout") ApiResponse<Void> logout(@Valid @RequestBody Refresh r) {auth.logoutOwned(r.refreshToken(),identities.actor().getId());return ApiResponse.success("Logged out",null,200);}
+    @PostMapping("/auth/activity") ApiResponse<Void> activity() { auth.recordActivity(identities.actor().getId(), identities.sessionId()); return ApiResponse.success("Activity recorded",null,200); }
     @Operation(operationId="me")
     @GetMapping("/me") ApiResponse<CurrentUser> me() {return ApiResponse.success("Current user",summary(identities.actor()),200);}
 }

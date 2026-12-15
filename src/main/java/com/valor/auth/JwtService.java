@@ -27,6 +27,8 @@ public class JwtService {
                 || normalized.contains("example") || normalized.matches("(.)\\1{15,}");
     }
 
-    String issue(User user) { return Jwts.builder().subject(String.valueOf(user.getId())).claim("role", user.getRole().name()).issuedAt(new Date()).expiration(new Date(System.currentTimeMillis() + exp)).signWith(key).compact(); }
+    String issue(User user) { return issue(user, null); }
+    String issue(User user, String sessionId) { var builder=Jwts.builder().subject(String.valueOf(user.getId())).claim("role", user.getRole().name()).issuedAt(new Date()).expiration(new Date(System.currentTimeMillis() + exp)); if(sessionId!=null) builder.id(sessionId); return builder.signWith(key).compact(); }
     public Long subject(String token) { return Long.valueOf(Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload().getSubject()); }
+    public String sessionId(String token) { return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload().getId(); }
 }

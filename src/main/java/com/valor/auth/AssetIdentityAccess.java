@@ -34,6 +34,14 @@ public class AssetIdentityAccess {
         if (role != Role.ADMIN && role != Role.SUPER_ADMIN) throw new AccessDeniedException("You do not have permission to access this information.");
     }
 
+    public String sessionId() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getCredentials() instanceof String sessionId)) {
+            throw new BadCredentialsException("Authentication required");
+        }
+        return sessionId;
+    }
+
     public CustomerProfile activeCustomer(Long id) {
         CustomerProfile profile = customers.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid customer profile"));
