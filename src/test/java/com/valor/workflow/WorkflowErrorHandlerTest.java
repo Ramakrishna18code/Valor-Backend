@@ -32,7 +32,8 @@ class WorkflowErrorHandlerTest {
     void reportsTheFieldForMalformedValuesWithoutEchoingTheValue() {
         var cause = InvalidFormatException.from(null, "invalid", "private-value", java.time.LocalDate.class);
         cause.prependPath(WorkflowDtos.CreateRequest.class, "preferredVisitDate");
-        var error = new HttpMessageNotReadableException("Unreadable request", cause);
+        var error = new HttpMessageNotReadableException("Unreadable request", cause,
+                new org.springframework.mock.http.MockHttpInputMessage(new byte[0]));
 
         var response = handler.invalidBody(error);
 

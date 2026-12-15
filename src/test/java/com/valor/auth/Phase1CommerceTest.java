@@ -11,9 +11,10 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -36,6 +37,7 @@ class Phase1CommerceTest {
     @Autowired TechRepo technicians;
     @Autowired JwtService jwt;
     @Autowired EntityManager em;
+    @Autowired JdbcTemplate db;
 
     record Fixture(User admin, User customer, User technician, Long customerId, Long technicianId,
             long buildingId, long liftId, long amcId, long requestId) {}
@@ -155,6 +157,14 @@ class Phase1CommerceTest {
         assertFalse(verified.hasNonNull("code"));
     }
 
+    private void approveRepairQuotation(Fixture f) throws Exception {
+        db.update("INSERT INTO service_inspections(service_request_id,technician_profile_id,reported_problem,observed_problem,root_cause,severity,safety_status,recommended_repair,required_labour,estimated_duration_minutes,spare_parts_required,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                f.requestId(), f.technicianId(), "Test issue", "Observed fault", "Worn part", "MEDIUM", "SAFE", "Repair lift", "One technician", 60, false, "SUBMITTED");
+        call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "QUOTATION_REQUESTED"), 200);
+        db.update("INSERT INTO service_quotations(quotation_number,customer_id,service_request_id,created_by_user_id,description,subtotal,tax_amount,total_amount,currency,status,release_status) VALUES(?,?,?,?,?,0,0,0,'INR','ACCEPTED','RELEASED')",
+                "TEST-QT-" + UUID.randomUUID().toString().replace("-", ""), f.customerId(), f.requestId(), f.admin().getId(), "Covered test work");
+    }
+
     @Test void technicianCanVerifyStartCodeWithoutReceivingTheCodeBack() throws Exception {
         Fixture f = fixture();
         startTracking(f);
@@ -178,6 +188,7 @@ class Phase1CommerceTest {
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "REACHED_SITE"), 200);
         verifyStartCode(f);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "DIAGNOSIS"), 200);
+        approveRepairQuotation(f);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "REPAIR_IN_PROGRESS"), 200);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "TESTING"), 200);
         call(post("/api/v1/technician/me/jobs/" + f.requestId() + "/report"), f.technician(),
@@ -223,7 +234,10 @@ class Phase1CommerceTest {
     @Test void completedTechnicianCollectsCashThenAdminSeparatelyVerifiesCompanyHandover() throws Exception {
         Fixture f=fixture();startTracking(f);
         call(post("/api/v1/service-requests/"+f.requestId()+"/status"),f.technician(),Map.of("toStatus","REACHED_SITE"),200);verifyStartCode(f);
-        for(String next:List.of("DIAGNOSIS","REPAIR_IN_PROGRESS","TESTING"))call(post("/api/v1/service-requests/"+f.requestId()+"/status"),f.technician(),Map.of("toStatus",next),200);
+        for(String next:List.of("DIAGNOSIS","REPAIR_IN_PROGRESS","TESTING")) {
+            if (next.equals("REPAIR_IN_PROGRESS")) approveRepairQuotation(f);
+            call(post("/api/v1/service-requests/"+f.requestId()+"/status"),f.technician(),Map.of("toStatus",next),200);
+        }
         call(post("/api/v1/technician/me/jobs/"+f.requestId()+"/report"),f.technician(),Map.of("diagnosis","Fault","workPerformed","Repair","testingResult","Passed"),200);verifyCompleteCode(f);verifyCompletionOtp(f);
         call(post("/api/v1/service-requests/"+f.requestId()+"/status"),f.technician(),Map.of("toStatus","COMPLETED"),200);
         long invoice=call(post("/api/v1/invoices"),f.admin(),Map.of("customerProfileId",f.customerId(),"serviceRequestId",f.requestId(),"description","Completed repair","subtotal",1000),200).get("id").asLong();
@@ -396,6 +410,7 @@ class Phase1CommerceTest {
                 Map.of("action", "START", "code", locationCode), 200);
         assertFalse(locationVerification.has("code"));
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "DIAGNOSIS"), 200);
+        approveRepairQuotation(f);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "REPAIR_IN_PROGRESS"), 200);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "TESTING"), 200);
         call(post("/api/v1/technician/me/jobs/" + f.requestId() + "/report"), f.technician(),
@@ -524,6 +539,7 @@ class Phase1CommerceTest {
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "REACHED_SITE"), 200);
         verifyStartCode(f);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "DIAGNOSIS"), 200);
+        approveRepairQuotation(f);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "REPAIR_IN_PROGRESS"), 200);
         call(post("/api/v1/service-requests/" + f.requestId() + "/status"), f.technician(), Map.of("toStatus", "TESTING"), 200);
         call(post("/api/v1/technician/me/jobs/" + f.requestId() + "/report"), f.technician(),

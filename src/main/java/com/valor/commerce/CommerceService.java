@@ -897,7 +897,7 @@ class CommerceService {
                     product[0] = connection.getMetaData().getDatabaseProductName());
             return product[0] != null && product[0].toLowerCase(Locale.ROOT).contains("mysql");
         } catch (Exception ex) {
-            log.warn("Unable to determine database advisory-lock support", ex);
+            log.warn("Unable to determine database advisory-lock support; reasonType={}", ex.getClass().getSimpleName());
             return false;
         }
     }
@@ -912,7 +912,7 @@ class CommerceService {
                     retireWebhookLockConnection(eventId, lockConnection);
                 }
             } catch (RuntimeException ex) {
-                log.error("Webhook advisory lock release raised an error for event {}", eventId, ex);
+                log.error("Webhook advisory lock release raised an error for event {}; reasonType={}", eventId, ex.getClass().getSimpleName());
                 retireWebhookLockConnection(eventId, lockConnection);
             }
         }
@@ -930,7 +930,7 @@ class CommerceService {
         try {
             hikari.evictConnection(lockConnection);
         } catch (RuntimeException ex) {
-            log.error("Failed to retire webhook lock connection for event {}", eventId, ex);
+            log.error("Failed to retire webhook lock connection for event {}; reasonType={}", eventId, ex.getClass().getSimpleName());
         }
     }
 

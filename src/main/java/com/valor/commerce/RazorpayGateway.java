@@ -10,6 +10,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -40,7 +41,9 @@ class RazorpayGateway implements PaymentGateway {
         this.offlineTestMode = offlineTestMode;
         this.enabled = enabled;
         this.required = required;
-        this.rest = builder.baseUrl("https://api.razorpay.com/v1").build();
+        this.rest = builder.baseUrl("https://api.razorpay.com/v1")
+                .messageConverters(converters -> converters.add(0, new MappingJackson2HttpMessageConverter(mapper)))
+                .build();
         this.mapper = mapper;
     }
 

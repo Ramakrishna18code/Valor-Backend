@@ -118,8 +118,8 @@ public class CommunicationService {
             message.status = CommunicationStatus.FAILED; message.failedAt = now; message.failureReason = safeFailure(result.failureReason());
             message.retryCount++; message.nextRetryAt = message.retryCount < message.maxRetryCount ? now.plusMinutes(Math.min(60, 5L * message.retryCount)) : null;
         }
-        log.info("communication status event={} channel={} status={} provider={} messageId={} recipient={} retry={} failure={}",
-                message.event.eventType, message.channel, message.status, message.provider, message.providerMessageId, message.recipientMasked, message.retryCount, message.failureReason);
+        log.info("communication status messageId={} event={} channel={} status={} retry={} failed={}",
+                message.id, message.event.eventType, message.channel, message.status, message.retryCount, message.status == CommunicationStatus.FAILED);
         return view(message);
     }
 

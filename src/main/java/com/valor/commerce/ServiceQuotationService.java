@@ -419,7 +419,7 @@ class ServiceQuotationService {
                 if (notifications != null && !customerNotice)
                     for (Long technicianId : technicianIds)
                         notifications.createSystemOnce(technicianId, "QUOTATION_DECISION_" + quotationId, "Quotation " + status.toLowerCase(Locale.ROOT), number + " is " + status.toLowerCase(Locale.ROOT) + ".");
-            } catch (RuntimeException failure) { log.warn("Could not deliver quotation notification {}", quotationId, failure); }
+            } catch (RuntimeException failure) { log.warn("Could not deliver quotation notification {}; reasonType={}", quotationId, failure.getClass().getSimpleName()); }
         };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {

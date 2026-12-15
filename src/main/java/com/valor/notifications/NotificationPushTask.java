@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ class NotificationPushTask {
         factory.setConnectTimeout(Duration.ofSeconds(4));
         factory.setReadTimeout(Duration.ofSeconds(8));
         expo = RestClient.builder().requestFactory(factory)
+                .messageConverters(converters -> converters.add(0, new MappingJackson2HttpMessageConverter()))
                 .defaultHeader("Accept", "application/json").build();
     }
 
@@ -48,7 +50,7 @@ class NotificationPushTask {
                 notification.setPushProcessedAt(LocalDateTime.now(clock));
                 notifications.save(notification);
             } catch (Exception error) {
-                log.warn("Push delivery for notification {} will retry: {}", notification.getId(), error.toString());
+                log.warn("Push delivery for notification {} will retry; reasonType={}", notification.getId(), error.getClass().getSimpleName());
             }
         }
     }
@@ -85,12 +87,12 @@ class NotificationPushTask {
                         devices.delete(device);
                     } else {
                         failed = true;
-                        log.warn("Expo rejected push for notification {}: {}", notification.getId(), ticket);
+                        log.warn("Expo rejected push for notification {}", notification.getId());
                     }
                 }
             } catch (Exception error) {
                 failed = true;
-                log.warn("Expo push request for notification {} failed: {}", notification.getId(), error.toString());
+                log.warn("Expo push request for notification {} failed; reasonType={}", notification.getId(), error.getClass().getSimpleName());
             }
         }
         if (failed) throw new IllegalStateException("Push delivery will retry");

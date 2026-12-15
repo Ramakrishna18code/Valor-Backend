@@ -2,15 +2,33 @@ package com.valor.commerce;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class RazorpayGatewayModeTest {
     private final ObjectMapper mapper = new ObjectMapper();
+
+    @Test
+    void parsesLiveGatewayJsonWithJackson2Converter() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.razorpay.com/v1/orders"))
+                .andRespond(withSuccess("{\"id\":\"order_fixture\",\"status\":\"created\"}", MediaType.APPLICATION_JSON));
+        RazorpayGateway gateway = new RazorpayGateway("rzp_test_fixture", "secret-fixture", "webhook-fixture",
+                "test", false, true, false, builder, mapper);
+
+        assertEquals("order_fixture", gateway.createOrder(new BigDecimal("10.00"), "INR", "receipt").path("id").asText());
+        server.verify();
+    }
 
     @Test
     void explicitTestModeAcceptsTestKeyWithoutCallingGateway() {
@@ -70,6 +88,7 @@ class RazorpayGatewayModeTest {
         RestClient rest = mock(RestClient.class);
         RestClient.Builder builder = mock(RestClient.Builder.class);
         when(builder.baseUrl(anyString())).thenReturn(builder);
+        when(builder.messageConverters(any(Consumer.class))).thenReturn(builder);
         when(builder.build()).thenReturn(rest);
         RazorpayGateway gateway = new RazorpayGateway("rzp_test_fixture", "secret-fixture",
                 "webhook-fixture", "test", false, false, false, builder, mapper);
@@ -87,6 +106,7 @@ class RazorpayGatewayModeTest {
     private RazorpayGateway gateway(String keyId, String mode, boolean offline, RestClient rest) {
         RestClient.Builder builder = mock(RestClient.Builder.class);
         when(builder.baseUrl(anyString())).thenReturn(builder);
+        when(builder.messageConverters(any(Consumer.class))).thenReturn(builder);
         when(builder.build()).thenReturn(rest);
         return new RazorpayGateway(keyId, "secret-fixture", "webhook-fixture", mode, offline, true, false, builder, mapper);
     }

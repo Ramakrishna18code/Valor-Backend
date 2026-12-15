@@ -7,7 +7,7 @@ import jakarta.persistence.EntityManager;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -228,6 +228,13 @@ class ServiceVerificationFlowTest {
         assertFalse(result.toString().contains(submitted));
         assertFalse(result.has("code"));
     }
+    private void approveRepairQuotation(Fixture f) throws Exception {
+        db.update("INSERT INTO service_inspections(service_request_id,technician_profile_id,reported_problem,observed_problem,root_cause,severity,safety_status,recommended_repair,required_labour,estimated_duration_minutes,spare_parts_required,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                f.requestId(), f.technicianId(), "Test issue", "Observed fault", "Worn part", "MEDIUM", "SAFE", "Repair lift", "One technician", 60, false, "SUBMITTED");
+        transition(f, f.technician(), "QUOTATION_REQUESTED", "Quotation needed", 200);
+        db.update("INSERT INTO service_quotations(quotation_number,customer_id,service_request_id,created_by_user_id,description,subtotal,tax_amount,total_amount,currency,status,release_status) VALUES(?,?,?,?,?,0,0,0,'INR','ACCEPTED','RELEASED')",
+                "TEST-QT-" + UUID.randomUUID().toString().replace("-", ""), f.profileId(), f.requestId(), f.admin().getId(), "Covered test work");
+    }
     private void reach(Fixture f, String target) throws Exception {
         if (target.equals("PENDING")) return;
         long a = assign(f);
@@ -238,6 +245,7 @@ class ServiceVerificationFlowTest {
             transition(f, f.technician(), next, "Progress", 200); if (target.equals(next)) return;
         }
         if (target.equals("WAITING_FOR_PARTS")) { transition(f, f.technician(), target, "Waiting", 200); return; }
+        approveRepairQuotation(f);
         transition(f, f.technician(), "REPAIR_IN_PROGRESS", "Repair", 200);
         if (target.equals("REPAIR_IN_PROGRESS")) return;
         transition(f, f.technician(), "TESTING", "Test", 200);
@@ -265,6 +273,7 @@ class ServiceVerificationFlowTest {
         arrive(f); send(f,"arrival",200); verify(f,"arrival",code(f,"arrival",f.customer()),200);
         verifyServiceCode(f, "START");
         transition(f,f.technician(),"DIAGNOSIS","Diagnosed",200);
+        approveRepairQuotation(f);
         transition(f,f.technician(),"REPAIR_IN_PROGRESS","Repair",200);
         transition(f,f.technician(),"TESTING","Test",200);
     }
@@ -281,6 +290,7 @@ class ServiceVerificationFlowTest {
         verify(f,"arrival",start,200); assertTrue(code(f,"arrival",f.customer()).get("code").isNull());
         verifyServiceCode(f, "START");
         transition(f,f.technician(),"DIAGNOSIS","Diagnosed",200);
+        approveRepairQuotation(f);
         transition(f,f.technician(),"REPAIR_IN_PROGRESS","Repair",200);
         transition(f,f.technician(),"TESTING","Test",200); report(f,f.technician(),200);
         transition(f,f.technician(),"COMPLETED","Blocked",409);

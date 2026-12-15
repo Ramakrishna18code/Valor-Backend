@@ -3,6 +3,7 @@ package com.valor.auth;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 @TestConfiguration(proxyBeanMethods = false)
 @Import(AuthConfig.class)
+@EnableWebSecurity
 public class PartsCatalogSecurityTestBeans {
     @Bean
     JwtService jwtService() { return mock(JwtService.class); }

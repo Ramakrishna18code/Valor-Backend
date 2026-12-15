@@ -69,7 +69,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex) {
         // Keep implementation details, datasource URLs, provider responses, and secrets out of the API envelope.
-        log.error("Unhandled request failure type={}", ex.getClass().getName(), ex);
+        log.error("Unhandled request failure type={}", ex.getClass().getName());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.error("Internal server error", HttpStatus.INTERNAL_SERVER_ERROR.value()));
     }

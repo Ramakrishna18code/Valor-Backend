@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -19,7 +20,8 @@ public class PlaceSearch {
  public PlaceSearch(@Value("${app.maps.geocoder-url:https://nominatim.openstreetmap.org}") String base, @Value("${app.maps.user-agent:ValorElevators/1.0 (service location search)}") String userAgent, Clock clock) {
   this.base=base.replaceAll("/+$","");this.clock=clock;
   var factory=new SimpleClientHttpRequestFactory();factory.setConnectTimeout(Duration.ofSeconds(4));factory.setReadTimeout(Duration.ofSeconds(8));
-  client=RestClient.builder().requestFactory(factory).defaultHeader("User-Agent",userAgent).defaultHeader("Accept","application/json").build();
+  client=RestClient.builder().requestFactory(factory).messageConverters(converters -> converters.add(0, new MappingJackson2HttpMessageConverter()))
+   .defaultHeader("User-Agent",userAgent).defaultHeader("Accept","application/json").build();
  }
  public List<Place> search(String query) {
   String q=query==null?"":query.trim();if(q.length()<3||q.length()>200)throw new Failure(400,"Enter a place or address with 3 to 200 characters");

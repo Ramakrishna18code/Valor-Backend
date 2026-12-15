@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -31,6 +32,7 @@ final class ExternalPincodeLookupClient implements PincodeLookupClient {
         factory.setReadTimeout(Duration.ofSeconds(8));
         this.client = RestClient.builder()
                 .requestFactory(factory)
+                .messageConverters(converters -> converters.add(0, new MappingJackson2HttpMessageConverter()))
                 .defaultHeader("User-Agent", "ValorBackend/1.0 (PIN lookup)")
                 .defaultHeader("Accept", "application/json")
                 .build();
@@ -49,7 +51,7 @@ final class ExternalPincodeLookupClient implements PincodeLookupClient {
         } catch (PincodeException e) {
             throw e;
         } catch (Exception e) {
-            log.warn("External PIN lookup failed for provider request {}: {}", uri, e.getClass().getSimpleName());
+            log.warn("External PIN lookup failed; reasonType={}", e.getClass().getSimpleName());
             throw new PincodeException(502, "PIN lookup is temporarily unavailable. Enter the address manually.");
         }
     }

@@ -142,8 +142,8 @@ public class EmailEventService {
                 communication.enqueueApplication(event.eventType(), event.recipientUserId(), STANDARD, event.variables(), event.idempotencyKey(), event.mandatory());
             }
         } catch (RuntimeException ex) {
-            log.warn("communication automation failed event={} recipient={} key={} reason={}",
-                    event.eventType(), event.recipientUserId(), event.idempotencyKey(), safe(ex.getMessage()));
+            log.warn("communication automation failed event={} recipient={} reasonType={}",
+                    event.eventType(), event.recipientUserId(), ex.getClass().getSimpleName());
         }
     }
     private static Map<String,String> named(Map<String,String> values, String name) {

@@ -9,10 +9,14 @@ COPY src ./src
 # here catches source/type errors without duplicating resource-heavy Spring tests.
 RUN mvn -B package -DskipTests
 
-FROM eclipse-temurin:21.0.13_9-jre-noble@sha256:0d57a8e90c2bb844c5a8e1b2b71e11eff06dad7edcfd803cd21ed4ae203b2515
+FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443
 ENV JAVA_TOOL_OPTIONS="-XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics"
+ENV SPRING_PROFILES_ACTIVE=prod
 WORKDIR /app
-COPY --from=build /workspace/target/valor-backend-0.0.1-SNAPSHOT.jar /app/app.jar
+RUN mkdir -p /app/data/profile-photos && chown -R 10001:10001 /app
+COPY --from=build --chown=10001:10001 /workspace/target/valor-backend-0.0.1-SNAPSHOT.jar /app/app.jar
+
+USER 10001:10001
 
 EXPOSE 8081
 

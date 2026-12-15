@@ -407,7 +407,7 @@ public class WorkflowService {
                 try { notifications.createSystem(adminId,
                         "Repair quotation requested",
                         "Technician requested a repair quotation for " + serviceId + ". Review the inspection and prepare the quotation."); }
-                catch (RuntimeException failure) { log.warn("Could not notify admin {} about quotation request {}", adminId, requestId, failure); }
+                catch (RuntimeException failure) { log.warn("Could not notify admin {} about quotation request {}; reasonType={}", adminId, requestId, failure.getClass().getSimpleName()); }
             });
             if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())
                 org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {

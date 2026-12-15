@@ -110,6 +110,21 @@ webhook secret. The backend fails at startup when a partial or mode-mismatched
 Razorpay configuration is supplied. Keep all secrets out of frontend variables,
 logs, source control, and payment request payloads.
 
+The production Docker image defaults to the `prod` profile and runs as a
+non-root user. The production profile disables Swagger UI and API docs unless
+`SPRINGDOC_ENABLED=true` is explicitly set. It also suppresses error stack
+traces in HTTP responses. Each response includes `X-Request-Id`; the same ID
+appears in request-scoped log lines. Pass a safe, 8-64 character
+`X-Request-Id` from a trusted gateway when tracing a request, or let the
+backend generate one. Do not put request bodies, Authorization headers,
+provider responses, or credentials in application logs.
+
+Spring Boot 4.1 uses the Jackson 2 compatibility module for the existing API
+payloads. Keep `spring.http.converters.preferred-json-mapper=jackson2` in each
+runtime profile until all request models and serialization tests are migrated
+to Jackson 3. Review the resolved Maven dependency tree during release checks
+and refresh the pinned Docker image digest when applying Java security updates.
+
 ### Local dev seed data
 
 The `dev` profile can also seed sample records for local UI development:
@@ -461,9 +476,9 @@ Quotes and invoices remain admin-owned. A customer can request cash payment only
 
 The technician read endpoints return assignment-scoped route/location and invoice/payment state. They do not fabricate coordinates, ETAs, invoice totals, payment success, or OTP values.
 
-## Technician registration temporary OTP and documents
+## Technician registration OTP and documents
 
-Technician self-registration currently uses the temporary four-digit OTP `1111` because SMS provider keys are not configured. This is intentionally documented development behavior and must be replaced with the provider-backed delivery implementation before production use.
+Technician self-registration generates a random four-digit OTP only in the `dev` and `test` profiles. The OTP is returned in those development responses. The send and verify endpoints reject requests in `prod`; production self-registration remains unavailable until provider-backed OTP delivery is implemented and tested. Never enable the development OTP flow in production.
 
 Aadhaar and driving licence are stored as optional identity-number fields on the application, not as uploaded files. Registration document uploads are optional for now; Admin review may verify any supplied files later, and submission does not block when the optional upload list is empty.
 
