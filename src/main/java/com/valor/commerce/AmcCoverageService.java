@@ -71,6 +71,28 @@ public class AmcCoverageService {
         return result;
     }
     public Map<String,Object> captureAdmin(long requestId,Decision input){a.admin();if(input==null||!FinanceAccess.oneOf(input.scope(),"VISIT","LABOUR","PARTS"))throw new CommerceException(400,"Choose visit, labour or parts coverage");return capture(requestId,input.scope(),input.serviceDate());}
+    public Map<String,Object> planForRequest(long requestId){
+        a.admin();
+        var request=a.one("SELECT id,lift_id,service_type,preferred_visit_date,created_at FROM service_requests WHERE id=?",requestId);
+        LocalDate date=request.get("preferredVisitDate") instanceof LocalDate preferred ? preferred : ((java.time.LocalDateTime)request.get("createdAt")).toLocalDate();
+        var result=new java.util.LinkedHashMap<String,Object>();
+        result.put("serviceRequestId",requestId); result.put("liftId",request.get("liftId")); result.put("serviceType",request.get("serviceType")); result.put("serviceDate",date);
+        if(request.get("liftId")==null){ result.put("contract",null); result.put("terms",List.of()); return result; }
+        var contracts=a.rows("SELECT id,amc_number,plan,coverage_details,start_date,end_date,renewal_date,status FROM amc_contracts WHERE lift_id=? AND status='ACTIVE' AND start_date<=? AND end_date>=? ORDER BY id DESC LIMIT 1",request.get("liftId"),date,date);
+        if(contracts.isEmpty()){ result.put("contract",null); result.put("terms",List.of()); return result; }
+        var contract=contracts.get(0); result.put("contract",contract);
+        result.put("terms",a.rows("SELECT id,service_type,scope,covered,included_visit_limit,effective_from,effective_until,note,updated_at FROM amc_service_entitlements WHERE contract_id=? ORDER BY service_type,scope",contract.get("id")));
+        return result;
+    }
+    public List<Map<String,Object>> assessRequest(long requestId){
+        a.admin();
+        var request=a.one("SELECT lift_id,service_type,preferred_visit_date,created_at FROM service_requests WHERE id=?",requestId);
+        if(request.get("liftId")==null) throw new CommerceException(400,"A lift is needed to check maintenance coverage");
+        LocalDate date=request.get("preferredVisitDate") instanceof LocalDate preferred ? preferred : ((java.time.LocalDateTime)request.get("createdAt")).toLocalDate();
+        List<Map<String,Object>> results=new java.util.ArrayList<>();
+        for(String scope : List.of("VISIT","LABOUR","PARTS")) results.add(capture(requestId,scope,date));
+        return results;
+    }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> decisions(long requestId){a.job(requestId,false);return a.rows("SELECT service_type,scope,service_date,outcome,reason,decided_at FROM service_request_coverage_decisions d WHERE d.service_request_id=? AND d.version_number=(SELECT MAX(v.version_number) FROM service_request_coverage_decisions v WHERE v.service_request_id=d.service_request_id AND v.scope=d.scope) ORDER BY d.id",requestId);}
 

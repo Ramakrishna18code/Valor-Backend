@@ -1193,6 +1193,10 @@ class CommerceService {
         Page<Invoice> rows = isCustomer(actor) ? invoices.findByCustomerId(customer(actor).getId(), page) : invoices.findAll(page);
         return page(rows.map(this::view));
     }
+    PageView<InvoiceView> serviceBills(Pageable page) {
+        if (!isAdmin(identities.actor())) throw denied();
+        return page(invoices.findByServiceRequestIsNotNull(page).map(this::view));
+    }
     InvoiceView invoice(Long id) { return view(authorized(invoices.findById(id).orElseThrow(() -> missing("Invoice")))); }
 
     TechnicianServicePaymentView technicianServicePayment(Long requestId) {

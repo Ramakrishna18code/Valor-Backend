@@ -47,6 +47,7 @@ interface WalletTransactionRepository extends JpaRepository<WalletTransaction, L
 }
 interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     Page<Invoice> findByCustomerId(Long customerId, Pageable pageable);
+    Page<Invoice> findByServiceRequestIsNotNull(Pageable pageable);
     Optional<Invoice> findFirstByServiceRequestIdOrderByCreatedAtDesc(Long serviceRequestId);
     @Query("select i from Invoice i join fetch i.customer c join fetch c.user u where i.dueDate is not null and i.dueDate between :from and :to and i.status not in :excluded order by i.dueDate asc, i.id asc")
     List<Invoice> findCollectibleDueBetween(@Param("from") java.time.LocalDate from, @Param("to") java.time.LocalDate to,

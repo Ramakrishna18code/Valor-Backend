@@ -65,6 +65,10 @@ class ServiceQuotation {
     @OrderBy("lineNumber ASC")
     private List<ServiceQuotationItem> items = new ArrayList<>();
 
+    @OneToMany(mappedBy = "quotation", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("displayOrder ASC, id ASC")
+    private List<ServiceQuotationGroup> groups = new ArrayList<>();
+
     @Column(name = "pricing_code", length = 80)
     private String pricingCode;
 
@@ -79,6 +83,12 @@ class ServiceQuotation {
 
     @Column(name = "total_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal totalAmount;
+
+    @Column(name="listed_subtotal",nullable=false,precision=12,scale=2) private BigDecimal listedSubtotal=BigDecimal.ZERO;
+    @Column(name="covered_amount",nullable=false,precision=12,scale=2) private BigDecimal coveredAmount=BigDecimal.ZERO;
+    @Column(name="payable_subtotal",nullable=false,precision=12,scale=2) private BigDecimal payableSubtotal=BigDecimal.ZERO;
+    @Column(name="payable_total",nullable=false,precision=12,scale=2) private BigDecimal payableTotal=BigDecimal.ZERO;
+    @Column(name="financial_status",nullable=false,length=24) private String financialStatus="CUSTOMER_PAYABLE";
 
     @Column(nullable = false, length = 3)
     private String currency;

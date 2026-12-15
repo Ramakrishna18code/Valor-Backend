@@ -36,6 +36,7 @@ class DevSuperAdminBootstrapTest {
     @Test
     void neverRewritesAnExistingAccountOrEncodesItsPassword() {
         User existing = new User();
+        existing.setRole(Role.SUPER_ADMIN);
         when(users.findByEmail("admin@valor.local")).thenReturn(Optional.of(existing));
 
         new DevSuperAdminBootstrap(users, encoder, true, "admin@valor.local",

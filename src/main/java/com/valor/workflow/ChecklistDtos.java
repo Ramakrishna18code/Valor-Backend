@@ -13,6 +13,7 @@ final class ChecklistDtos {
             Boolean active, Set<WorkflowServiceType> serviceTypes) implements StrictInput {}
     record ItemWrite(@NotBlank @Size(max=255) String label, @Size(max=1000) String description,
             Boolean required, @PositiveOrZero Integer sortOrder, ChecklistInputType inputType) implements StrictInput {}
+    record SelectionWrite(List<Long> itemIds) implements StrictInput {}
     record ResponseWrite(@NotNull Long itemId, Boolean checked, @Size(max=2000) String valueText) implements StrictInput {}
     record ResponseBatch(List<ResponseWrite> responses) implements StrictInput {}
     record TemplateView(Long id, String name, String description, boolean active, Set<WorkflowServiceType> serviceTypes,
@@ -21,8 +22,12 @@ final class ChecklistDtos {
     record ResponseView(Long itemId, Boolean checked, String valueText, Long technicianProfileId, LocalDateTime respondedAt) {}
     record JobChecklistView(Long id, Long serviceRequestId, Long serviceVisitId, Long templateId, String templateName,
             int templateVersion, JobChecklistStatus status, int requiredTotal, int requiredCompleted,
-            List<ItemView> items, List<ResponseView> responses, LocalDateTime updatedAt) {}
+            List<ItemView> items, List<ResponseView> responses, LocalDateTime updatedAt,
+            ChecklistConfigurationState configurationState, boolean configurationRequired) {}
     record AdminChecklistSummary(Long id, Long serviceRequestId, Long templateId, String templateName,
             int templateVersion, JobChecklistStatus status, int requiredTotal, int requiredCompleted,
             LocalDateTime updatedAt) {}
+    record SelectionItem(Long id, String label, String description, boolean required, int sortOrder, ChecklistInputType inputType) {}
+    record ConfigurationView(Long serviceRequestId, ChecklistConfigurationState state, boolean locked, Long catalogueTemplateId,
+            String catalogueTemplateName, List<SelectionItem> availableItems, List<Long> selectedItemIds, long version) {}
 }

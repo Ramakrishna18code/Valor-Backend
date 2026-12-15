@@ -24,8 +24,9 @@ class WorkflowController {
     @Operation(operationId="serviceRequestList")
     @GetMapping("/service-requests")
     ApiResponse<PageView<RequestView>> list(@RequestParam(required = false) RequestStatus status,
-            @RequestParam(required = false) RequestPriority priority, @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) { return ok(service.list(status, priority, page, size)); }
+            @RequestParam(required = false) RequestPriority priority, @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) { return ok(service.list(status, priority, q == null || q.isBlank() ? null : q.trim(), page, size)); }
     @Operation(operationId="serviceRequestAssign")
     @PostMapping("/service-requests/{id}/assignments")
     ApiResponse<Detail> assign(@PathVariable Long id, @Valid @RequestBody AssignRequest input) { return ok(service.assign(id, input)); }

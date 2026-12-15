@@ -157,6 +157,17 @@ class TechnicianApplicationService {
 
     ApplicationView read(Long id, String token) { return view(access(id, token)); }
     record Download(Resource resource, String contentType, String filename) {}
+    ApplicationView adminApplicationForTechnician(Long technicianId) {
+        admin();
+        TechnicianProfile technician = technicians.findById(technicianId).orElseThrow(() -> new IllegalArgumentException("Technician not found"));
+        return applications.findByEmailIgnoreCase(technician.user.getEmail()).map(this::view).orElseThrow(() -> new IllegalArgumentException("Signup application not found"));
+    }
+    Download downloadDocumentForTechnician(Long technicianId, Long documentId) {
+        admin();
+        TechnicianProfile technician = technicians.findById(technicianId).orElseThrow(() -> new IllegalArgumentException("Technician not found"));
+        TechnicianApplication application = applications.findByEmailIgnoreCase(technician.user.getEmail()).orElseThrow(() -> new IllegalArgumentException("Signup application not found"));
+        return downloadDocument(application.id, documentId);
+    }
     Download downloadDocument(Long applicationId, Long documentId) {
         admin(); TechnicianApplicationDocument document=documents.findById(documentId).filter(d -> d.application.id.equals(applicationId)).orElseThrow(() -> new IllegalArgumentException("Document not found"));
         Resource resource = storage.load(document.storageKey);

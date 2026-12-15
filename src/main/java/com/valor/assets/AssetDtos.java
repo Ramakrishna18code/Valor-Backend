@@ -10,6 +10,7 @@ import java.time.*;
 /** Flat API data only: no JPA entity or identity graph is serialized. */
 public final class AssetDtos {
     private AssetDtos() {}
+    public record AssetPage<T>(java.util.List<T> items, int page, int size, long totalElements, int totalPages) {}
     public record BuildingWrite(
             @NotNull @Positive Long customerProfileId,
             @NotBlank @Size(max = 200) String buildingName,

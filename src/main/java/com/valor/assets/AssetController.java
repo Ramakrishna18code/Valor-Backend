@@ -15,9 +15,9 @@ class AssetController {
 
     @Operation(operationId="buildings")
     @GetMapping("/buildings")
-    ApiResponse<List<BuildingView>> buildings(@RequestParam(required=false) String status,
+    ApiResponse<AssetPage<BuildingView>> buildings(@RequestParam(required=false) String status, @RequestParam(required=false) String q,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return ok(assets.buildings(status, page, size));
+        return ok(assets.buildings(status, q, page, size));
     }
     @Operation(operationId="createBuilding")
     @PostMapping("/buildings")
@@ -36,9 +36,9 @@ class AssetController {
 
     @Operation(operationId="lifts")
     @GetMapping("/lifts")
-    ApiResponse<List<LiftView>> lifts(@RequestParam(required=false) LiftStatus status,
+    ApiResponse<AssetPage<LiftView>> lifts(@RequestParam(required=false) LiftStatus status, @RequestParam(required=false) String q,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return ok(assets.lifts(status, page, size));
+        return ok(assets.lifts(status, q, page, size));
     }
     @Operation(operationId="liftCatalog")
     @GetMapping("/lift-catalog")
@@ -60,9 +60,9 @@ class AssetController {
 
     @Operation(operationId="contracts")
     @GetMapping("/amc-contracts")
-    ApiResponse<List<AmcView>> contracts(@RequestParam(required=false) AmcStatus status,
+    ApiResponse<AssetPage<AmcView>> contracts(@RequestParam(required=false) AmcStatus status, @RequestParam(required=false) String q,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return ok(assets.contracts(status, page, size));
+        return ok(assets.contracts(status, q, page, size));
     }
     @Operation(operationId="createContract")
     @PostMapping("/amc-contracts")

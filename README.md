@@ -75,8 +75,8 @@ The backend exposes an authenticated STOMP WebSocket endpoint at `/ws`. Clients 
 
 Spring Boot imports the local `.env` file through `spring.config.import`. Keep
 `.env` local and never commit it. The dev profile can bootstrap a local
-SUPER_ADMIN account when `DEV_BOOTSTRAP_ENABLED=true` and both bootstrap
-credentials are present in `.env`.
+SUPER_ADMIN and ADMIN accounts when `DEV_BOOTSTRAP_ENABLED=true` and the
+corresponding bootstrap credentials are present in `.env`.
 
 ### JWT and Razorpay environment configuration
 
@@ -135,7 +135,8 @@ customer-app review:
 
 Useful local sign-ins after seeding:
 
-- Admin: `admin@valor.local` with `DEV_BOOTSTRAP_SUPER_ADMIN_PASSWORD`.
+- Super Admin: `superadmin@valor.local` with `DEV_BOOTSTRAP_SUPER_ADMIN_PASSWORD`.
+- Admin: `admin@valor.local` with `DEV_BOOTSTRAP_ADMIN_PASSWORD`.
 - Sample customers: `ananya.rao@example.com`, `vikram.menon@example.com`,
   `priya.shah@example.com`, `farhan.khan@example.com`,
   `neha.iyer@example.com`, and `mgopichakradhar@gmail.com` with

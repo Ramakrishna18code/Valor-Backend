@@ -27,16 +27,31 @@ final class ServiceQuotationDtos {
     ) implements CommerceDtos.StrictInput {}
 
     record LineItemCreate(
-            @NotBlank @Size(max = 80) String pricingCode,
+            @Size(max = 80) String pricingCode,
             @Size(max = 500) String description,
             @NotNull @jakarta.validation.constraints.Positive @jakarta.validation.constraints.Max(1000) Integer quantity,
             @Digits(integer = 10, fraction = 2) BigDecimal unitAmount,
-            @Pattern(regexp = "VISIT|LABOUR|PARTS") String coverageScope
+            @Pattern(regexp = "VISIT|LABOUR|PARTS") String coverageScope,
+            @Pattern(regexp = "CATALOGUE|MANUAL") String pricingMode,
+            @Size(max=160) String categoryLabel,
+            @Size(max=160) String subcategoryLabel,
+            @jakarta.validation.constraints.PositiveOrZero Integer displayOrder
     ) implements CommerceDtos.StrictInput {
-        LineItemCreate(String pricingCode,String description,Integer quantity,BigDecimal unitAmount){this(pricingCode,description,quantity,unitAmount,null);}
+        LineItemCreate(String pricingCode,String description,Integer quantity,BigDecimal unitAmount){this(pricingCode,description,quantity,unitAmount,null,"CATALOGUE",null,null,0);}
+        LineItemCreate(String pricingCode,String description,Integer quantity,BigDecimal unitAmount,String coverageScope){this(pricingCode,description,quantity,unitAmount,coverageScope,"CATALOGUE",null,null,0);}
     }
 
-    record LineItemView(String pricingCode, String description, int quantity, BigDecimal unitAmount, BigDecimal lineAmount, String coverageScope) {}
+    record LineItemView(String pricingCode, String description, int quantity, BigDecimal unitAmount, BigDecimal lineAmount, String coverageScope,
+                        String pricingMode, String categoryLabel, String subcategoryLabel, int displayOrder,
+                        BigDecimal listedUnitAmount, BigDecimal listedLineAmount, BigDecimal coveredAmount,
+                        BigDecimal payableAmount, String coverageOutcome) {
+        LineItemView(String pricingCode, String description, int quantity, BigDecimal unitAmount, BigDecimal lineAmount, String coverageScope) {
+            this(pricingCode, description, quantity, unitAmount, lineAmount, coverageScope, "CATALOGUE", null, null, 0,
+                    unitAmount, lineAmount, BigDecimal.ZERO, lineAmount, null);
+        }
+    }
+
+    record GroupView(Long id, String categoryLabel, String subcategoryLabel, int displayOrder, List<LineItemView> items) {}
 
     record Decision(@NotNull ServiceQuotationDecision decision) implements CommerceDtos.StrictInput {}
     record Revision(@NotNull @Valid Create quotation,@NotBlank @Size(max=1000) String reason) implements CommerceDtos.StrictInput {}
@@ -67,6 +82,19 @@ final class ServiceQuotationDtos {
             List<LineItemView> items,
             LocalDateTime createdAt,
             LocalDateTime updatedAt,
-            int versionNumber,Long supersedesQuotationId,String revisionKind,String releaseStatus,String revisionReason,String approvedTermsHash
-    ) {}
+            int versionNumber,Long supersedesQuotationId,String revisionKind,String releaseStatus,String revisionReason,String approvedTermsHash,
+            BigDecimal listedSubtotal, BigDecimal coveredAmount, BigDecimal payableSubtotal, BigDecimal payableTotal,
+            String financialStatus, List<GroupView> groups
+    ) {
+        View(Long id,String quotationNumber,Long serviceRequestId,String serviceName,String pricingCode,String description,
+             BigDecimal subtotal,BigDecimal taxAmount,BigDecimal totalAmount,String currency,ServiceQuotationStatus status,
+             LocalDate validUntil,LocalDateTime respondedAt,Long invoiceId,List<LineItemView> items,LocalDateTime createdAt,
+             LocalDateTime updatedAt,int versionNumber,Long supersedesQuotationId,String revisionKind,String releaseStatus,
+             String revisionReason,String approvedTermsHash) {
+            this(id,quotationNumber,serviceRequestId,serviceName,pricingCode,description,subtotal,taxAmount,totalAmount,currency,status,
+                    validUntil,respondedAt,invoiceId,items,createdAt,updatedAt,versionNumber,supersedesQuotationId,revisionKind,
+                    releaseStatus,revisionReason,approvedTermsHash,subtotal,BigDecimal.ZERO,subtotal,totalAmount,
+                    totalAmount.signum()==0?"COVERED_ONLY":"CUSTOMER_PAYABLE",List.of());
+        }
+    }
 }

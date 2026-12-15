@@ -19,8 +19,8 @@ interface RequestRepository extends JpaRepository<ServiceRequest, Long> {
     @Query("select r from ServiceRequest r where r.id = :id")
     Optional<ServiceRequest> lockById(@Param("id") Long id);
 
-    @Query("select r from ServiceRequest r where (:status is null or r.status = :status) and (:priority is null or r.priority = :priority)")
-    Page<ServiceRequest> search(@Param("status") RequestStatus status, @Param("priority") RequestPriority priority, Pageable page);
+    @Query("select r from ServiceRequest r where (:status is null or r.status = :status) and (:priority is null or r.priority = :priority) and (:query is null or lower(coalesce(r.serviceId,'')) like lower(concat('%',:query,'%')) or lower(coalesce(r.title,'')) like lower(concat('%',:query,'%')) or lower(coalesce(r.description,'')) like lower(concat('%',:query,'%')) or lower(coalesce(r.customer.fullName,'')) like lower(concat('%',:query,'%')) or lower(coalesce(r.customer.user.email,'')) like lower(concat('%',:query,'%')) or lower(coalesce(r.lift.name,'')) like lower(concat('%',:query,'%')) or lower(coalesce(r.lift.liftNumber,'')) like lower(concat('%',:query,'%')))")
+    Page<ServiceRequest> search(@Param("status") RequestStatus status, @Param("priority") RequestPriority priority, @Param("query") String query, Pageable page);
 
     @Query("select r from ServiceRequest r where (:status is null or r.status = :status) and (exists (select a.id from TechnicianAssignment a where a.request = r and a.technician.id = :technicianId and a.status in (com.valor.workflow.AssignmentStatus.ASSIGNED, com.valor.workflow.AssignmentStatus.ACCEPTED)) or (r.status in (com.valor.workflow.RequestStatus.COMPLETED, com.valor.workflow.RequestStatus.CANCELLED) and exists (select h.id from TechnicianAssignment h where h.request = r and h.technician.id = :technicianId)))")
     Page<ServiceRequest> jobs(@Param("technicianId") Long technicianId, @Param("status") RequestStatus status, Pageable page);

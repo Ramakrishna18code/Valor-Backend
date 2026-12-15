@@ -16,10 +16,12 @@ class DirectoryController {
     @Schema(name="TechnicianDirectoryEntry")
     public record Technician(Long userId, String email, boolean active, Long technicianProfileId,
             String employeeId, String assignedArea, String specialization,
-            @Schema(allowableValues={"AVAILABLE","BUSY","OFF_DUTY","ON_LEAVE"}) String availabilityStatus) {}
+            @Schema(allowableValues={"AVAILABLE","BUSY","OFF_DUTY","ON_LEAVE"}) String availabilityStatus,
+            java.time.LocalDateTime createdAt, java.time.LocalDateTime updatedAt) {}
     @Schema(name="CustomerDirectoryEntry")
     public record Customer(Long userId, Long customerProfileId, String fullName, String email,
-            String phone, boolean active, @Schema(allowableValues={"ACTIVE","INACTIVE","SUSPENDED"}) String status) {}
+            String phone, boolean active, @Schema(allowableValues={"ACTIVE","INACTIVE","SUSPENDED"}) String status,
+            java.time.LocalDateTime createdAt, java.time.LocalDateTime updatedAt) {}
 
     @Operation(operationId="getAdminTechnicians", summary="List technician choices for administrators")
     @GetMapping("/technicians")

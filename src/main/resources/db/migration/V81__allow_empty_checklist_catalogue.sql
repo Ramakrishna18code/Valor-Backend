@@ -1,0 +1,1 @@
+ALTER TABLE service_request_checklist_configurations MODIFY catalogue_template_id BIGINT NULL;

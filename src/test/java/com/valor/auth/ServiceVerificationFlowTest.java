@@ -37,6 +37,7 @@ class ServiceVerificationFlowTest {
     @Autowired CustomerRepo customers;
     @Autowired TechRepo technicians;
     @Autowired JwtService jwt;
+    @Autowired AuthService auth;
     @Autowired JdbcTemplate db;
     @Autowired DataSource dataSource;
     @Autowired EntityManager em;
@@ -54,7 +55,14 @@ class ServiceVerificationFlowTest {
         return technicians.saveAndFlush(profile);
     }
     private JsonNode call(MockHttpServletRequestBuilder request, User actor, Object body, int expected) throws Exception {
-        if (actor != null) request.header("Authorization", "Bearer " + jwt.issue(actor));
+        if (actor != null) {
+            String token = actor.getRole() == Role.SUPER_ADMIN ? auth.session(actor)[0] : jwt.issue(actor);
+            if (actor.getRole() == Role.SUPER_ADMIN) {
+                assertNotNull(jwt.sessionId(token));
+                assertTrue(auth.validAccessSession(jwt.sessionId(token), actor));
+            }
+            request.header("Authorization", "Bearer " + token);
+        }
         if (body != null) request.contentType("application/json").content(json.writeValueAsString(body));
         String text = mvc.perform(request).andExpect(status().is(expected)).andExpect(jsonPath("$.status").value(expected))
                 .andExpect(jsonPath("$.timestamp").exists()).andReturn().getResponse().getContentAsString();
@@ -81,6 +89,7 @@ class ServiceVerificationFlowTest {
         Fixture f=fixture();assign(f);
         long template=call(post("/api/v1/admin/checklist-templates"),f.admin(),Map.of("name","Required safety checks","active",true,"serviceTypes",List.of("BREAKDOWN")),200).get("id").asLong();
         long item=call(post("/api/v1/admin/checklist-templates/"+template+"/items"),f.admin(),Map.of("label","Safety test","required",true,"inputType","CHECKBOX"),200).get("id").asLong();
+        call(put("/api/v1/admin/service-requests/"+f.requestId()+"/checklist-configuration"),f.admin(),Map.of("itemIds",List.of(item)),200);
         String checklistPath="/api/v1/technician/me/jobs/"+f.requestId()+"/checklist";
         JsonNode first=call(get(checklistPath),f.technician(),null,200);
         assertEquals(template,first.get("templateId").asLong());assertEquals(1,first.get("requiredTotal").asInt());
@@ -95,6 +104,8 @@ class ServiceVerificationFlowTest {
         Fixture f=fixture(); assign(f);
         long template=call(post("/api/v1/admin/checklist-templates"),f.admin(),Map.of("name","Concurrent checks","active",true,"serviceTypes",List.of("BREAKDOWN")),200).get("id").asLong();
         call(post("/api/v1/admin/checklist-templates/"+template+"/items"),f.admin(),Map.of("label","Concurrent item","required",true,"inputType","CHECKBOX"),200);
+        long concurrentItem=db.queryForObject("select id from checklist_items where template_id=?",Long.class,template);
+        call(put("/api/v1/admin/service-requests/"+f.requestId()+"/checklist-configuration"),f.admin(),Map.of("itemIds",List.of(concurrentItem)),200);
         String path="/api/v1/technician/me/jobs/"+f.requestId()+"/checklist";
         CyclicBarrier barrier=new CyclicBarrier(2); ExecutorService executor=Executors.newFixedThreadPool(2);
         Callable<JsonNode> request=()->{ barrier.await(10,TimeUnit.SECONDS); String text=mvc.perform(get(path).header("Authorization","Bearer "+jwt.issue(f.technician()))).andReturn().getResponse().getContentAsString(); return json.readTree(text); };
@@ -119,6 +130,7 @@ class ServiceVerificationFlowTest {
                 Map.of("name", "Reassignment checks", "active", true, "serviceTypes", List.of("BREAKDOWN")), 200).get("id").asLong();
         long item = call(post("/api/v1/admin/checklist-templates/" + template + "/items"), f.admin(),
                 Map.of("label", "Reassignment item", "required", true, "inputType", "CHECKBOX"), 200).get("id").asLong();
+        call(put("/api/v1/admin/service-requests/"+f.requestId()+"/checklist-configuration"),f.admin(),Map.of("itemIds",List.of(item)),200);
         String checklistPath = "/api/v1/technician/me/jobs/" + f.requestId() + "/checklist";
         call(get(checklistPath), f.technician(), null, 200);
 
@@ -132,6 +144,7 @@ class ServiceVerificationFlowTest {
         long template=call(post("/api/v1/admin/checklist-templates"),f.admin(),Map.of("name","Snapshot checks","active",true,"serviceTypes",List.of("BREAKDOWN")),200).get("id").asLong();
         long item=call(post("/api/v1/admin/checklist-templates/"+template+"/items"),f.admin(),Map.of("label","Snapshot item","required",true,"inputType","CHECKBOX"),200).get("id").asLong();
         long itemTwo=call(post("/api/v1/admin/checklist-templates/"+template+"/items"),f.admin(),Map.of("label","Snapshot item two","required",false,"inputType","TEXT"),200).get("id").asLong();
+        call(put("/api/v1/admin/service-requests/"+f.requestId()+"/checklist-configuration"),f.admin(),Map.of("itemIds",List.of(item,itemTwo)),200);
         String path="/api/v1/technician/me/jobs/"+f.requestId()+"/checklist";
         call(get(path),f.technician(),null,200);
         long job= db.queryForObject("select id from job_checklists where service_request_id=?",Long.class,f.requestId());
@@ -150,6 +163,7 @@ class ServiceVerificationFlowTest {
         Fixture f=fixture(); assign(f);
         long template=call(post("/api/v1/admin/checklist-templates"),f.admin(),Map.of("name","Immutable checks","active",true,"serviceTypes",List.of("BREAKDOWN")),200).get("id").asLong();
         long item=call(post("/api/v1/admin/checklist-templates/"+template+"/items"),f.admin(),Map.of("label","Original label","required",true,"inputType","CHECKBOX"),200).get("id").asLong();
+        call(put("/api/v1/admin/service-requests/"+f.requestId()+"/checklist-configuration"),f.admin(),Map.of("itemIds",List.of(item)),200);
         String path="/api/v1/technician/me/jobs/"+f.requestId()+"/checklist";
         call(get(path),f.technician(),null,200);
         call(put("/api/v1/admin/checklist-templates/"+template+"/items/"+item),f.admin(),Map.of("label","Changed label","required",false,"inputType","TEXT"),200);
@@ -165,6 +179,7 @@ class ServiceVerificationFlowTest {
         Fixture f=fixture(); assign(f);
         long template=call(post("/api/v1/admin/checklist-templates"),f.admin(),Map.of("name","Audit checks","active",true,"serviceTypes",List.of("BREAKDOWN")),200).get("id").asLong();
         long item=call(post("/api/v1/admin/checklist-templates/"+template+"/items"),f.admin(),Map.of("label","Audit item","required",true,"inputType","CHECKBOX"),200).get("id").asLong();
+        call(put("/api/v1/admin/service-requests/"+f.requestId()+"/checklist-configuration"),f.admin(),Map.of("itemIds",List.of(item)),200);
         String path="/api/v1/technician/me/jobs/"+f.requestId()+"/checklist";
         call(get(path),f.technician(),null,200);
         call(put(path+"/responses"),f.technician(),Map.of("responses",List.of(Map.of("itemId",item,"checked",true))),200);
@@ -182,7 +197,8 @@ class ServiceVerificationFlowTest {
     @Test void adminChecklistReadDoesNotCreateMissingChecklist() throws Exception {
         Fixture f=fixture();
         assertEquals(0,db.queryForObject("select count(*) from job_checklists where service_request_id=?",Integer.class,f.requestId()));
-        call(get("/api/v1/admin/checklists/"+f.requestId()),f.admin(),null,404);
+        JsonNode detail=call(get("/api/v1/admin/checklists/"+f.requestId()),f.admin(),null,200);
+        assertEquals("NOT_CONFIGURED",detail.get("configurationState").asText());
         assertEquals(0,db.queryForObject("select count(*) from job_checklists where service_request_id=?",Integer.class,f.requestId()));
     }
     @Test void locationEndpointsAreRegisteredAndValidateInput() throws Exception {

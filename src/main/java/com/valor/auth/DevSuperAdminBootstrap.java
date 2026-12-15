@@ -3,6 +3,7 @@ package com.valor.auth;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
@@ -21,6 +22,7 @@ class DevSuperAdminBootstrap implements ApplicationRunner {
     private final String adminEmail;
     private final String adminPassword;
 
+    @Autowired
     DevSuperAdminBootstrap(
             UserRepo users,
             PasswordEncoder passwordEncoder,
@@ -47,5 +49,5 @@ class DevSuperAdminBootstrap implements ApplicationRunner {
         provision(email,configuredPassword,Role.SUPER_ADMIN);
         if(adminEmail!=null&&!adminEmail.isBlank()||adminPassword!=null&&!adminPassword.isBlank()) provision(adminEmail,adminPassword,Role.ADMIN);
     }
-    private void provision(String rawEmail,String password,Role role){String email=rawEmail==null?"":rawEmail.trim().toLowerCase(Locale.ROOT);if(!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+"))throw new IllegalStateException("Development bootstrap requires a valid configured email.");if(password==null||password.isBlank()||password.getBytes(StandardCharsets.UTF_8).length>72)throw new IllegalStateException("Development bootstrap requires a configured password of at most 72 UTF-8 bytes.");var existing=users.findByEmail(email);if(existing.isPresent()){if(existing.get().getRole()!=role && adminEmail!=null)throw new IllegalStateException("Development bootstrap email belongs to a different role: "+email);return;}User user=new User();user.setEmail(email);user.setPasswordHash(passwordEncoder.encode(password));user.setRole(role);user.setActive(true);users.saveAndFlush(user);}
+    private void provision(String rawEmail,String password,Role role){String email=rawEmail==null?"":rawEmail.trim().toLowerCase(Locale.ROOT);if(!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+"))throw new IllegalStateException("Development bootstrap requires a valid configured email.");if(password==null||password.isBlank()||password.getBytes(StandardCharsets.UTF_8).length>72)throw new IllegalStateException("Development bootstrap requires a configured password of at most 72 UTF-8 bytes.");var existing=users.findByEmail(email);if(existing.isPresent()){if(existing.get().getRole()!=role)throw new IllegalStateException("Development bootstrap email belongs to a different role: "+email);return;}User user=new User();user.setEmail(email);user.setPasswordHash(passwordEncoder.encode(password));user.setRole(role);user.setActive(true);users.saveAndFlush(user);}
 }

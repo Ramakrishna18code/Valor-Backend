@@ -31,9 +31,10 @@ class DirectoryService {
         var query=cb.createQuery(view); var root=query.from(profile); var user=root.join("user");
         Expression<Boolean> enabled=cb.and(cb.isTrue(user.get("active")),cb.isTrue(root.get("active")));
         if(technician) query.select(cb.construct(view,user.get("id"),user.get("email"),enabled,root.get("id"),
-                root.get("employeeId"),root.get("assignedArea"),root.get("specialization"),root.get("availabilityStatus")));
+                root.get("employeeId"),root.get("assignedArea"),root.get("specialization"),root.get("availabilityStatus"),
+                root.get("createdAt"),root.get("updatedAt")));
         else query.select(cb.construct(view,user.get("id"),root.get("id"),root.get("fullName"),user.get("email"),
-                user.get("phone"),enabled,root.get("status")));
+                user.get("phone"),enabled,root.get("status"),root.get("createdAt"),root.get("updatedAt")));
         query.where(filters(cb,root,user,search,active,technician)).orderBy(cb.asc(root.get("id")));
         var items=em.createQuery(query).setFirstResult(page*size).setMaxResults(size).getResultList();
         var count=cb.createQuery(Long.class); var countRoot=count.from(profile); var countUser=countRoot.join("user");

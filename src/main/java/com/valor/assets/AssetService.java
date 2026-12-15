@@ -80,12 +80,13 @@ public class AssetService {
     }
 
     @Transactional(readOnly = true)
-    public List<BuildingView> buildings(String status, int page, int size) {
+    public AssetPage<BuildingView> buildings(String status, String query, int page, int size) {
         identities.requireAdmin();
         PageRequest request = pageRequest(page, size);
         Map<Long, Long> counts = lifts.activeCounts().stream()
                 .collect(Collectors.toMap(LiftRepository.BuildingCount::getBuildingId, LiftRepository.BuildingCount::getTotal));
-        return buildings.listAssets(status, request).stream().map(b -> buildingView(b, counts.getOrDefault(b.getId(), 0L))).toList();
+        var result = buildings.listAssets(cleanStatus(status), cleanQuery(query), request);
+        return new AssetPage<>(result.getContent().stream().map(b -> buildingView(b, counts.getOrDefault(b.getId(), 0L))).toList(), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     public BuildingView createBuilding(BuildingWrite input) {
@@ -122,12 +123,13 @@ public class AssetService {
     }
 
     @Transactional(readOnly = true)
-    public List<LiftView> lifts(LiftStatus status, int page, int size) {
+    public AssetPage<LiftView> lifts(LiftStatus status, String query, int page, int size) {
         identities.requireAdmin();
         PageRequest request = pageRequest(page, size);
         LocalDate asOf = LocalDate.now(clock);
         Set<Long> covered = new HashSet<>(contracts.coveredLiftIds(asOf));
-        return lifts.listAssets(status, request).stream().map(l -> liftView(l, covered.contains(l.getId()), asOf)).toList();
+        var result = lifts.listAssets(status, cleanQuery(query), request);
+        return new AssetPage<>(result.getContent().stream().map(l -> liftView(l, covered.contains(l.getId()), asOf)).toList(), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     public LiftView createLift(LiftWrite input) {
@@ -166,21 +168,20 @@ public class AssetService {
     }
 
     @Transactional(readOnly = true)
-    public List<AmcView> contracts(AmcStatus status, int page, int size) {
+    public AssetPage<AmcView> contracts(AmcStatus status, String query, int page, int size) {
         var actor = identities.actor();
         PageRequest request = pageRequest(page, size);
-        List<AmcContract> rows;
         if (actor.getRole() == Role.CUSTOMER) {
             identities.requireActiveCustomerUser(actor);
-            rows = contracts.findOwned(actor.getId(), status, request).getContent();
+            var result = contracts.findOwned(actor.getId(), status, request);
+            return new AssetPage<>(result.getContent().stream().map(a -> amcView(a, LocalDate.now(clock))).toList(), page, size, result.getTotalElements(), result.getTotalPages());
         } else {
             if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.SUPER_ADMIN) {
                 throw new AccessDeniedException("You do not have permission to access this information.");
             }
-            rows = contracts.listAssets(status, request).getContent();
+            var result = contracts.listAssets(status, cleanQuery(query), request);
+            return new AssetPage<>(result.getContent().stream().map(a -> amcView(a, LocalDate.now(clock))).toList(), page, size, result.getTotalElements(), result.getTotalPages());
         }
-        LocalDate asOf = LocalDate.now(clock);
-        return rows.stream().map(a -> amcView(a, asOf)).toList();
     }
 
     public AmcView createContract(AmcWrite input) {
@@ -319,6 +320,8 @@ public class AssetService {
         if (page < 0 || size < 1 || size > MAX_LIST_SIZE) throw new AssetException(400, "Please choose a valid page number.");
         return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
     }
+    private String cleanQuery(String query) { if (query == null || query.isBlank()) return null; String value = query.trim(); if (value.length() > 120) throw new AssetException(400, "Search text is too long."); return value; }
+    private String cleanStatus(String status) { return status == null || status.isBlank() ? null : status.trim(); }
 
     private Building activeBuilding(Long id) {
         Building building = buildings.lockById(id).orElseThrow(() -> missing("Building"));

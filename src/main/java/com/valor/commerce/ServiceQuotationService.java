@@ -118,15 +118,17 @@ class ServiceQuotationService {
             throw new CommerceException(400, "Service catalogue prices are tax-inclusive; additional tax is not accepted");
         }
         List<CalculatedLine> lines = calculateLines(input);
-        if(!draft)validateCoverage(serviceRequestId,lines);
-        BigDecimal subtotal = lines.stream().map(CalculatedLine::lineAmount)
+        lines = calculateFinancialLines(serviceRequestId, lines, !draft);
+        BigDecimal subtotal = lines.stream().map(CalculatedLine::listedLineAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.UNNECESSARY);
         if (input.subtotal() != null && input.subtotal().compareTo(subtotal) != 0) {
             throw new CommerceException(400, "Quotation subtotal must match the service line items");
         }
         BigDecimal taxAmount = BigDecimal.ZERO.setScale(2);
-        BigDecimal totalAmount = subtotal;
-        if (totalAmount.signum() <= 0) throw new CommerceException(400, "The quotation total must be greater than zero.");
+        BigDecimal coveredAmount = lines.stream().map(CalculatedLine::coveredAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal payableSubtotal = lines.stream().map(CalculatedLine::payableAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal totalAmount = payableSubtotal;
+        if (subtotal.signum() <= 0) throw new CommerceException(400, "The quotation listed value must be greater than zero.");
 
         ServiceQuotation row = new ServiceQuotation();
         row.setQuotationNumber("PENDING-"+java.util.UUID.randomUUID().toString().replace("-",""));
@@ -143,10 +145,16 @@ class ServiceQuotationService {
         row.setSubtotal(subtotal);
         row.setTaxAmount(taxAmount);
         row.setTotalAmount(totalAmount);
+        row.setListedSubtotal(subtotal);
+        row.setCoveredAmount(coveredAmount);
+        row.setPayableSubtotal(payableSubtotal);
+        row.setPayableTotal(totalAmount);
+        row.setFinancialStatus(payableSubtotal.signum() == 0 ? "COVERED_ONLY" : "CUSTOMER_PAYABLE");
         row.setCurrency(currency(input.currency()));
         row.setValidUntil(input.validUntil());
         int lineNumber = 1;
-        for (CalculatedLine line : lines) {
+        for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
+            CalculatedLine line = lines.get(lineIndex);
             ServiceQuotationItem item = new ServiceQuotationItem();
             item.setQuotation(row);
             item.setLineNumber(lineNumber++);
@@ -155,11 +163,28 @@ class ServiceQuotationService {
             item.setDescription(line.description());
             item.setQuantity(line.quantity());
             item.setUnitAmount(line.unitAmount());
-            item.setLineAmount(line.lineAmount());
+            item.setLineAmount(line.listedLineAmount());
+            item.setPricingMode(line.pricingMode());
+            item.setDisplayOrder(line.displayOrder());
+            item.setListedUnitAmount(line.unitAmount());
+            item.setListedLineAmount(line.listedLineAmount());
+            item.setCoveredAmount(line.coveredAmount());
+            item.setPayableAmount(line.payableAmount());
             row.getItems().add(item);
+        }
+        java.util.LinkedHashMap<String,ServiceQuotationGroup> groups = new java.util.LinkedHashMap<>();
+        for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
+            CalculatedLine line = lines.get(lineIndex);
+            String key = (line.categoryLabel()==null?"General":line.categoryLabel())+"\u0000"+(line.subcategoryLabel()==null?"Uncategorized":line.subcategoryLabel());
+            ServiceQuotationGroup group = groups.computeIfAbsent(key, k -> { ServiceQuotationGroup g=new ServiceQuotationGroup(); g.setQuotation(row); g.setCategoryLabel(line.categoryLabel()==null?"General":line.categoryLabel()); g.setSubcategoryLabel(line.subcategoryLabel()==null?"Uncategorized":line.subcategoryLabel()); g.setDisplayOrder(groups.size()); row.getGroups().add(g); return g; });
+            row.getItems().get(lineIndex).setGroup(group);
         }
         quotations.saveAndFlush(row);
         row.setQuotationNumber("VAL-QT-%06d".formatted(row.getId()));
+        if (lines.stream().anyMatch(line -> "MANUAL".equals(line.pricingMode()))) {
+            audit.record("SERVICE_QUOTATION_MANUAL_LINE", "SERVICE_QUOTATION", row.getId(),
+                    "Quotation contains Admin-entered manual pricing lines");
+        }
         audit.record("SERVICE_QUOTATION_ISSUED", "SERVICE_QUOTATION", row.getId(),
                 "Issued service quotation for request=" + serviceRequestId + " total=" + totalAmount);
         return view(row);
@@ -175,7 +200,7 @@ class ServiceQuotationService {
         String code = clean(input.pricingCode(), 80);
         BigDecimal requestedAmount = amount(input.subtotal(), "Invalid quotation subtotal");
         if (code == null) {
-            return List.of(new CalculatedLine("CUSTOM_QUOTE", input.description().trim(), 1, requestedAmount, requestedAmount, null));
+            return List.of(new CalculatedLine(null, input.description().trim(), 1, requestedAmount, requestedAmount, null, "MANUAL", null, null, 0, BigDecimal.ZERO, requestedAmount, "UNCONFIRMED"));
         }
         PricingCatalogue.Item item = catalogue.findByCode(code)
                 .orElseThrow(() -> new CommerceException(400, "Pricing catalogue item was not found"));
@@ -183,14 +208,24 @@ class ServiceQuotationService {
             throw new CommerceException(400, "Pricing catalogue item is not approved for financial use");
         }
         BigDecimal unitAmount = catalogueUnitAmount(item, requestedAmount);
-        return List.of(new CalculatedLine(code, input.description().trim(), 1, unitAmount, unitAmount, null));
+        return List.of(new CalculatedLine(code, input.description().trim(), 1, unitAmount, unitAmount, null, "CATALOGUE", null, null, 0, BigDecimal.ZERO, unitAmount, "UNCONFIRMED"));
     }
 
     private CalculatedLine calculateLine(LineItemCreate input) {
         if (input.quantity() == null || input.quantity() < 1 || input.quantity() > 1000) {
             throw new CommerceException(400, "Service quantity must be between 1 and 1000");
         }
-        String code = input.pricingCode().trim();
+        String mode = input.pricingMode() == null ? "CATALOGUE" : input.pricingMode().trim().toUpperCase(Locale.ROOT);
+        if ("MANUAL".equals(mode)) {
+            String description = clean(input.description(), 500);
+            if (description == null) throw new CommerceException(400, "Manual quotation lines require a description");
+            BigDecimal unit = amount(input.unitAmount(), "Manual quotation lines require a positive unit amount");
+            if (unit.signum() <= 0) throw new CommerceException(400, "Manual quotation lines require a positive unit amount");
+            BigDecimal line = unit.multiply(BigDecimal.valueOf(input.quantity())).setScale(2, RoundingMode.UNNECESSARY);
+            return new CalculatedLine(null, description, input.quantity(), unit, line, input.coverageScope(), mode, input.categoryLabel(), input.subcategoryLabel(), input.displayOrder()==null?0:input.displayOrder(), BigDecimal.ZERO, line, "UNCONFIRMED");
+        }
+        String code = clean(input.pricingCode(), 80);
+        if (code == null) throw new CommerceException(400, "A catalogue pricing code is required");
         PricingCatalogue.Item item = catalogue.findByCode(code)
                 .orElseThrow(() -> new CommerceException(400, "Pricing catalogue item was not found"));
         if (!catalogue.approvedForFinancialUse(item)) {
@@ -205,7 +240,7 @@ class ServiceQuotationService {
         if (lineAmount.precision() > 12) throw new CommerceException(400, "Service line amount is too large");
         String description = input.description() == null || input.description().isBlank()
                 ? item.name() : input.description().trim();
-        return new CalculatedLine(code, description, input.quantity(), unitAmount, lineAmount, input.coverageScope());
+        return new CalculatedLine(code, description, input.quantity(), unitAmount, lineAmount, input.coverageScope(), "CATALOGUE", input.categoryLabel(), input.subcategoryLabel(), input.displayOrder()==null?0:input.displayOrder(), BigDecimal.ZERO, lineAmount, "UNCONFIRMED");
     }
 
     private BigDecimal catalogueUnitAmount(PricingCatalogue.Item item, BigDecimal requestedAmount) {
@@ -243,7 +278,52 @@ class ServiceQuotationService {
     }
 
     private record CalculatedLine(String pricingCode, String description, int quantity,
-            BigDecimal unitAmount, BigDecimal lineAmount, String coverageScope) {}
+            BigDecimal unitAmount, BigDecimal listedLineAmount, String coverageScope, String pricingMode,
+            String categoryLabel, String subcategoryLabel, int displayOrder, BigDecimal coveredAmount,
+            BigDecimal payableAmount, String coverageOutcome) {
+        CalculatedLine(String pricingCode,String description,int quantity,BigDecimal unitAmount,BigDecimal lineAmount,String coverageScope) {
+            this(pricingCode,description,quantity,unitAmount,lineAmount,coverageScope,"CATALOGUE",null,null,0,BigDecimal.ZERO,lineAmount,"UNCONFIRMED");
+        }
+    }
+
+    private List<CalculatedLine> calculateFinancialLines(Long requestId,List<CalculatedLine> lines,boolean strict) {
+        return lines.stream().map(line -> {
+            BigDecimal covered=BigDecimal.ZERO; String outcome="CHARGEABLE";
+            if (strict) {
+                if (finance!=null && coverage!=null) {
+                    covered=authoritativeCoveredAmount(requestId,line);
+                    outcome=covered.signum()>0?"COVERED":"CHARGEABLE";
+                }
+            } else if (finance!=null && line.coverageScope()!=null) {
+                var prior=finance.rows("SELECT outcome FROM service_request_coverage_decisions WHERE service_request_id=? AND scope=? ORDER BY version_number DESC LIMIT 1",requestId,line.coverageScope());
+                if (!prior.isEmpty() && "COVERED".equals(String.valueOf(prior.get(0).get("outcome")))) { covered=line.listedLineAmount(); outcome="COVERED"; }
+            }
+            return new CalculatedLine(line.pricingCode(),line.description(),line.quantity(),line.unitAmount(),line.listedLineAmount(),line.coverageScope(),line.pricingMode(),line.categoryLabel(),line.subcategoryLabel(),line.displayOrder(),covered,line.listedLineAmount().subtract(covered),outcome);
+        }).toList();
+    }
+
+    private BigDecimal authoritativeCoveredAmount(Long requestId, CalculatedLine line) {
+        var request=finance.one("SELECT lift_id,preferred_visit_date FROM service_requests WHERE id=?",requestId);
+        LocalDate date=request.get("preferredVisitDate") instanceof LocalDate d?d:LocalDate.now();
+        boolean hasPlan=finance.count("SELECT COUNT(*) FROM service_request_coverage_decisions WHERE service_request_id=? AND contract_id IS NOT NULL AND service_date=?",requestId,date)>0;
+        if (!hasPlan) return BigDecimal.ZERO;
+        if (line.coverageScope()==null || !List.of("VISIT","LABOUR","PARTS").contains(line.coverageScope()))
+            throw new CommerceException(409,"Choose visit, labour or parts for each charge before sharing this quotation");
+        var catalogueItem=line.pricingCode()==null?java.util.Optional.<PricingCatalogue.Item>empty():catalogue.findByCode(line.pricingCode());
+        if (catalogueItem.isPresent() && "EMERGENCY_SERVICE".equals(catalogueItem.get().category()) && !"VISIT".equals(line.coverageScope()))
+            throw new CommerceException(409,"Choose the work type that matches this service before sharing the quotation");
+        if (catalogueItem.isPresent() && List.of("REPAIR_SPARE_PART","MODERNIZATION_UPGRADE").contains(catalogueItem.get().category()) && "VISIT".equals(line.coverageScope()))
+            throw new CommerceException(409,"Choose the work type that matches this service before sharing the quotation");
+        if (catalogueItem.isPresent() && List.of("REPAIR_SPARE_PART","MODERNIZATION_UPGRADE").contains(catalogueItem.get().category())) {
+            String labour=coverageOutcome(requestId,"LABOUR",date), parts=coverageOutcome(requestId,"PARTS",date);
+            if ("COVERED".equals(labour) != "COVERED".equals(parts))
+                throw new CommerceException(409,"Review labour and parts coverage separately. Use separate prices when coverage differs");
+            return "COVERED".equals(labour) ? line.listedLineAmount() : BigDecimal.ZERO;
+        }
+        String outcome=coverageOutcome(requestId,line.coverageScope(),date);
+        if ("UNCONFIRMED".equals(outcome)) throw new CommerceException(409,"Review the maintenance plan coverage for this work before sharing a price");
+        return "COVERED".equals(outcome)?line.listedLineAmount():BigDecimal.ZERO;
+    }
 
     private void validateCoverage(Long requestId,List<CalculatedLine> lines){
         if(finance==null||coverage==null)return;
@@ -315,26 +395,26 @@ class ServiceQuotationService {
         if (!"ADDITIONAL".equals(row.getRevisionKind()) && quotations.existsByServiceRequestIdAndStatus(row.getServiceRequest().getId(), ServiceQuotationStatus.ACCEPTED)) {
             throw new CommerceException(409, "A quotation has already been accepted for this service request");
         }
-        if (row.getInvoice() == null && !issueMilestones(row)) {
+        if (payableTotal(row).signum() > 0 && row.getInvoice() == null && !issueMilestones(row)) {
             Invoice invoice = new Invoice();
             invoice.setCustomer(row.getCustomer());
             invoice.setServiceRequest(row.getServiceRequest());
             invoice.setCreatedBy(row.getCreatedBy());
             invoice.setDescription(row.getDescription());
-            invoice.setSubtotal(row.getSubtotal());
+            invoice.setSubtotal(payableSubtotal(row));
             invoice.setTaxAmount(row.getTaxAmount());
-            invoice.setTotalAmount(row.getTotalAmount());
+            invoice.setTotalAmount(payableTotal(row));
             invoice.setCurrency(row.getCurrency());
             int lineNumber = 1;
             for (ServiceQuotationItem quotedItem : row.getItems()) {
                 InvoiceLineItem item = new InvoiceLineItem();
                 item.setInvoice(invoice);
                 item.setLineNumber(lineNumber++);
-                item.setPricingCode(quotedItem.getPricingCode());
+                item.setPricingCode(quotedItem.getPricingCode() == null ? "MANUAL_LINE" : quotedItem.getPricingCode());
                 item.setDescription(quotedItem.getDescription());
                 item.setQuantity(quotedItem.getQuantity());
-                item.setUnitAmount(quotedItem.getUnitAmount());
-                item.setLineAmount(quotedItem.getLineAmount());
+                item.setUnitAmount(quotedItem.getListedUnitAmount() == null ? quotedItem.getUnitAmount() : quotedItem.getListedUnitAmount());
+                item.setLineAmount(quotedItem.getPayableAmount() == null ? quotedItem.getLineAmount() : quotedItem.getPayableAmount());
                 invoice.getItems().add(item);
             }
             invoices.saveAndFlush(invoice);
@@ -345,7 +425,7 @@ class ServiceQuotationService {
         row.setApprovedTermsHash(termsHash(row));
         if(finance!=null){finance.db.update("UPDATE service_work_approvals SET status='APPROVED' WHERE quotation_id=? AND status='AWAITING_CUSTOMER'",id);finance.event(row.getServiceRequest().getId(),"QUOTATION_ACCEPTED",row.getQuotationNumber()+" terms="+row.getApprovedTermsHash());}
         audit.record("SERVICE_QUOTATION_ACCEPTED", "SERVICE_QUOTATION", row.getId(),
-                "Customer accepted quotation and invoice=" + row.getInvoice().getId());
+                "Customer accepted quotation and invoice=" + (row.getInvoice() == null ? "NONE_COVERED_ONLY" : row.getInvoice().getId()));
         return view(row);
     }
 
@@ -354,7 +434,12 @@ class ServiceQuotationService {
         requests.lockForQuotation(initial.getServiceRequest().getId()).orElseThrow(()->new CommerceException(404,"Service request not found"));
         var row=quotations.lockById(id).orElseThrow(()->new CommerceException(404,"We could not find that quotation."));
         if(!"DRAFT".equals(row.getReleaseStatus())||row.getStatus()!=ServiceQuotationStatus.ISSUED)throw new CommerceException(409,"This quotation is not ready to be released.");
-        validateCoverage(row.getServiceRequest().getId(),row.getItems().stream().map(i->new CalculatedLine(i.getPricingCode(),i.getDescription(),i.getQuantity(),i.getUnitAmount(),i.getLineAmount(),i.getCoverageScope())).toList());
+        List<CalculatedLine> recalculated=calculateFinancialLines(row.getServiceRequest().getId(),row.getItems().stream().map(i->new CalculatedLine(i.getPricingCode(),i.getDescription(),i.getQuantity(),i.getUnitAmount(),i.getLineAmount(),i.getCoverageScope(),i.getPricingMode(),null,null,i.getDisplayOrder(),i.getCoveredAmount(),i.getPayableAmount(),null)).toList(),true);
+        BigDecimal listed=recalculated.stream().map(CalculatedLine::listedLineAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        BigDecimal coveredAmount=recalculated.stream().map(CalculatedLine::coveredAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        BigDecimal payable=recalculated.stream().map(CalculatedLine::payableAmount).reduce(BigDecimal.ZERO,BigDecimal::add);
+        row.setListedSubtotal(listed);row.setSubtotal(listed);row.setCoveredAmount(coveredAmount);row.setPayableSubtotal(payable);row.setPayableTotal(payable);row.setTotalAmount(payable);row.setFinancialStatus(payable.signum()==0?"COVERED_ONLY":"CUSTOMER_PAYABLE");
+        for(int i=0;i<recalculated.size();i++){var c=recalculated.get(i);var item=row.getItems().get(i);item.setCoveredAmount(c.coveredAmount());item.setPayableAmount(c.payableAmount());item.setListedLineAmount(c.listedLineAmount());}
         if(row.getSupersedesQuotationId()!=null){var parent=quotations.lockById(row.getSupersedesQuotationId()).orElseThrow(()->new CommerceException(404,"Parent quotation not found"));
             if("REPLACEMENT".equals(row.getRevisionKind())){if(parent.getStatus()==ServiceQuotationStatus.ACCEPTED)throw new CommerceException(409,"Accepted terms cannot be replaced; create additional scope instead");parent.setStatus(ServiceQuotationStatus.CANCELLED);}
             else if(parent.getStatus()!=ServiceQuotationStatus.ACCEPTED)throw new CommerceException(409,"Additional scope requires accepted original terms");}
@@ -364,7 +449,8 @@ class ServiceQuotationService {
         identities.requireAdmin();var row=quotations.lockById(id).orElseThrow(()->new CommerceException(404,"We could not find that quotation."));
         if(!"DRAFT".equals(row.getReleaseStatus())||row.getStatus()!=ServiceQuotationStatus.ISSUED||finance==null)throw new CommerceException(409,"Payment stages must be defined on a draft quotation");
         BigDecimal sum=BigDecimal.ZERO;for(var m:input.milestones()){FinanceAccess.money(m.amount(),false);FinanceAccess.text(m.label(),120);if(!List.of("ON_APPROVAL","BEFORE_REPAIR","ON_COMPLETION","SCHEDULED").contains(m.dueCondition())||m.dueCondition().equals("SCHEDULED")&&m.dueDate()==null)throw new CommerceException(400,"Invalid payment stage condition");sum=sum.add(m.amount());}
-        if(sum.compareTo(row.getTotalAmount())!=0)throw new CommerceException(400,"Payment stages must equal the quotation total");
+        if(payableTotal(row).signum()<=0)throw new CommerceException(409,"A fully AMC-covered quotation does not require payment stages");
+        if(sum.compareTo(payableTotal(row))!=0)throw new CommerceException(400,"Payment stages must equal the customer-payable total");
         finance.db.update("DELETE FROM service_payment_milestones WHERE quotation_id=? AND invoice_id IS NULL",id);int n=0;
         for(var m:input.milestones())finance.db.update("INSERT INTO service_payment_milestones(quotation_id,service_request_id,sequence_number,label,due_condition,due_date,amount) VALUES(?,?,?,?,?,?,?)",id,row.getServiceRequest().getId(),++n,m.label().trim(),m.dueCondition(),m.dueDate(),m.amount());return view(row);
     }
@@ -381,6 +467,9 @@ class ServiceQuotationService {
         if(finance!=null)text+="|"+finance.rows("SELECT sequence_number,label,due_condition,due_date,amount FROM service_payment_milestones WHERE quotation_id=? ORDER BY sequence_number",row.getId());
         try{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
+
+    private BigDecimal payableSubtotal(ServiceQuotation row) { return row.getPayableSubtotal()==null || (row.getPayableSubtotal().signum()==0 && row.getSubtotal()!=null && row.getSubtotal().signum()>0 && (row.getListedSubtotal()==null || row.getListedSubtotal().signum()==0)) ? row.getSubtotal() : row.getPayableSubtotal(); }
+    private BigDecimal payableTotal(ServiceQuotation row) { return row.getPayableTotal()==null || (row.getPayableTotal().signum()==0 && row.getTotalAmount()!=null && row.getTotalAmount().signum()>0 && (row.getListedSubtotal()==null || row.getListedSubtotal().signum()==0)) ? row.getTotalAmount() : row.getPayableTotal(); }
 
     private void requireCustomer(User actor) {
         if (actor.getRole() != Role.CUSTOMER) throw denied();
@@ -423,16 +512,27 @@ class ServiceQuotationService {
     private View view(ServiceQuotation row) {
         List<LineItemView> items = row.getItems().stream()
                 .map(item -> new LineItemView(item.getPricingCode(), item.getDescription(), item.getQuantity(),
-                        item.getUnitAmount(), item.getLineAmount(), item.getCoverageScope()))
+                        item.getUnitAmount(), item.getLineAmount(), item.getCoverageScope(), item.getPricingMode(),
+                        item.getGroup()==null?null:item.getGroup().getCategoryLabel(), item.getGroup()==null?null:item.getGroup().getSubcategoryLabel(),
+                        item.getDisplayOrder(), item.getListedUnitAmount()==null?item.getUnitAmount():item.getListedUnitAmount(),
+                        item.getListedLineAmount()==null?item.getLineAmount():item.getListedLineAmount(),
+                        item.getCoveredAmount()==null?BigDecimal.ZERO:item.getCoveredAmount(),
+                        item.getPayableAmount()==null?item.getLineAmount():item.getPayableAmount(), null))
                 .toList();
         if (items.isEmpty()) {
-            items = List.of(new LineItemView(row.getPricingCode() == null ? "CUSTOM_QUOTE" : row.getPricingCode(),
-                    row.getDescription(), 1, row.getSubtotal(), row.getSubtotal(), null));
+            items = List.of(new LineItemView(row.getPricingCode(), row.getDescription(), 1, row.getSubtotal(), row.getSubtotal(), null,
+                    "CATALOGUE", "General", "Uncategorized", 0, row.getSubtotal(), row.getSubtotal(),
+                    row.getCoveredAmount(), row.getPayableTotal(), null));
         }
+        final List<LineItemView> itemViews = items;
+        List<GroupView> groups=row.getGroups().stream().map(g -> new GroupView(g.getId(),g.getCategoryLabel(),g.getSubcategoryLabel(),g.getDisplayOrder(),
+                g.getItems().stream().map(i -> itemViews.stream().filter(v -> java.util.Objects.equals(v.pricingCode(),i.getPricingCode()) && v.description().equals(i.getDescription())).findFirst().orElse(null)).filter(java.util.Objects::nonNull).toList())).toList();
         return new View(row.getId(), row.getQuotationNumber(), row.getServiceRequest().getId(),
                 row.getServiceRequest().getTitle(), row.getPricingCode(), row.getDescription(), row.getSubtotal(),
                 row.getTaxAmount(), row.getTotalAmount(), row.getCurrency(), row.getStatus(), row.getValidUntil(),
                 row.getRespondedAt(), row.getInvoice() == null ? null : row.getInvoice().getId(), items,
-                row.getCreatedAt(), row.getUpdatedAt(),row.getVersionNumber(),row.getSupersedesQuotationId(),row.getRevisionKind(),row.getReleaseStatus(),row.getRevisionReason(),row.getApprovedTermsHash());
+                row.getCreatedAt(), row.getUpdatedAt(),row.getVersionNumber(),row.getSupersedesQuotationId(),row.getRevisionKind(),row.getReleaseStatus(),row.getRevisionReason(),row.getApprovedTermsHash(),
+                row.getListedSubtotal()==null?row.getSubtotal():row.getListedSubtotal(),row.getCoveredAmount()==null?BigDecimal.ZERO:row.getCoveredAmount(),
+                row.getPayableSubtotal()==null?row.getSubtotal():row.getPayableSubtotal(),payableTotal(row),row.getFinancialStatus()==null?"CUSTOMER_PAYABLE":row.getFinancialStatus(),groups);
     }
 }

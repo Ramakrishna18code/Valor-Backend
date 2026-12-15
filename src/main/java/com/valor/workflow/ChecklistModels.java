@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 enum ChecklistInputType { CHECKBOX, TEXT, NUMBER, PHOTO_NOTE }
 enum JobChecklistStatus { IN_PROGRESS, COMPLETED }
 enum ChecklistSnapshotQuality { VERIFIED, RECONSTRUCTED }
+enum ChecklistConfigurationState { NOT_CONFIGURED, CONFIGURED, CONFIGURED_EMPTY, INITIALIZED }
 
 @Entity
 @Table(name = "checklist_templates")
@@ -47,6 +48,21 @@ class ChecklistItem {
     @Column(nullable = false) boolean required = true;
     @Column(name = "sort_order", nullable = false) int sortOrder;
     @Enumerated(EnumType.STRING) @Column(name = "input_type", nullable = false, length = 30) ChecklistInputType inputType = ChecklistInputType.CHECKBOX;
+    @Column(name = "created_at", nullable = false) LocalDateTime createdAt;
+    @Column(name = "updated_at", nullable = false) LocalDateTime updatedAt;
+    @PrePersist void create() { createdAt = LocalDateTime.now(); updatedAt = createdAt; }
+    @PreUpdate void update() { updatedAt = LocalDateTime.now(); }
+}
+
+@Entity
+@Table(name = "service_request_checklist_configurations")
+class ServiceRequestChecklistConfiguration {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Long id;
+    @OneToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "service_request_id", nullable = false, unique = true) ServiceRequest request;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "catalogue_template_id") ChecklistTemplate catalogueTemplate;
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 30) ChecklistConfigurationState state = ChecklistConfigurationState.NOT_CONFIGURED;
+    @Column(nullable = false) long version = 0;
+    @Column(name = "selected_item_ids", nullable = false, columnDefinition = "TEXT") String selectedItemIds = "[]";
     @Column(name = "created_at", nullable = false) LocalDateTime createdAt;
     @Column(name = "updated_at", nullable = false) LocalDateTime updatedAt;
     @PrePersist void create() { createdAt = LocalDateTime.now(); updatedAt = createdAt; }
@@ -125,4 +141,10 @@ interface ChecklistResponseRepository extends JpaRepository<ChecklistResponse, L
 
 interface JobChecklistItemRepository extends JpaRepository<JobChecklistItem, Long> {
     List<JobChecklistItem> findByChecklistIdOrderBySortOrderAscIdAsc(Long checklistId);
+}
+interface ServiceRequestChecklistConfigurationRepository extends JpaRepository<ServiceRequestChecklistConfiguration, Long> {
+    Optional<ServiceRequestChecklistConfiguration> findByRequestId(Long requestId);
+    @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select c from ServiceRequestChecklistConfiguration c where c.request.id = :requestId")
+    Optional<ServiceRequestChecklistConfiguration> lockByRequestId(@Param("requestId") Long requestId);
 }

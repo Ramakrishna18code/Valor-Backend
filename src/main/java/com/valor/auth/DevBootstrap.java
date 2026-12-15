@@ -17,12 +17,14 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -39,6 +41,7 @@ class DevBootstrap {
     // The component acts as a manual bootstrap API for explicit developer workflows.
   }
 
+  @Transactional
   void seedSampleData(User admin, String password) {
     if (password == null || password.isBlank()) throw new IllegalStateException("Development sample seed requires an operator-supplied password");
     TechnicianProfile[] technicians = new TechnicianProfile[] {
@@ -473,6 +476,13 @@ class DevBootstrap {
     request.setServiceId("SR-PENDING-" + UUID.randomUUID());
     em.persist(request);
     em.flush();
+    Number existing = (Number) em.createNativeQuery("select count(*) from service_request_checklist_configurations where service_request_id=?").setParameter(1, request.getId()).getSingleResult();
+    if (existing.longValue() == 0) {
+      List<?> catalogue = em.createNativeQuery("select id from checklist_templates where active=true order by version desc,id desc limit 1").getResultList();
+      Object templateId = catalogue.isEmpty() ? null : catalogue.get(0);
+      em.createNativeQuery("insert into service_request_checklist_configurations(service_request_id,catalogue_template_id,state,version,selected_item_ids,created_at,updated_at) values (?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
+          .setParameter(1, request.getId()).setParameter(2, templateId).setParameter(3, "NOT_CONFIGURED").setParameter(4, 0).setParameter(5, "[]").executeUpdate();
+    }
     request.setServiceId(ServiceRequestIds.forRequest(
         request.getLift() == null ? null : request.getLift().getId(), request.getId()));
     em.flush();

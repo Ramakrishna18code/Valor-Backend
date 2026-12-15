@@ -84,6 +84,8 @@ class CommerceController {
 
     @GetMapping("/invoices")
     ApiResponse<PageView<InvoiceView>> invoices(@PageableDefault(size = 20) Pageable page) { return ok(service.invoices(page)); }
+    @GetMapping("/admin/service-bills")
+    ApiResponse<PageView<InvoiceView>> serviceBills(@PageableDefault(size = 20) Pageable page) { return ok(service.serviceBills(page)); }
     @PostMapping("/invoices")
     ApiResponse<InvoiceView> createInvoice(@Valid @RequestBody InvoiceCreate input) { return ok(service.createInvoice(input)); }
     @GetMapping("/invoices/{id}")

@@ -14,9 +14,9 @@ interface BuildingRepository extends JpaRepository<Building, Long> {
             countQuery = "select count(b) from Building b join b.customer c join c.user u where u.id=:userId")
     Page<Building> findOwned(@Param("userId") Long userId, Pageable pageable);
 
-    @Query(value = "select b from Building b join fetch b.customer c join fetch c.user where (:status is null or b.status=:status) order by b.id",
-            countQuery = "select count(b) from Building b where (:status is null or b.status=:status)")
-    Page<Building> listAssets(@Param("status") String status, Pageable pageable);
+    @Query(value = "select b from Building b join fetch b.customer c join fetch c.user u where (:status is null or b.status=:status) and (:query is null or lower(concat(coalesce(b.buildingName,''),' ',coalesce(b.address,''),' ',coalesce(b.city,''),' ',coalesce(b.state,''),' ',coalesce(c.fullName,''))) like lower(concat('%',:query,'%'))) order by b.id",
+            countQuery = "select count(b) from Building b join b.customer c where (:status is null or b.status=:status) and (:query is null or lower(concat(coalesce(b.buildingName,''),' ',coalesce(b.address,''),' ',coalesce(b.city,''),' ',coalesce(b.state,''),' ',coalesce(c.fullName,''))) like lower(concat('%',:query,'%')))")
+    Page<Building> listAssets(@Param("status") String status, @Param("query") String query, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from Building b where b.id = :id")
@@ -28,9 +28,9 @@ interface LiftRepository extends JpaRepository<Lift, Long> {
             countQuery = "select count(l) from Lift l join l.building b join b.customer c join c.user u where u.id=:userId")
     Page<Lift> findOwned(@Param("userId") Long userId, Pageable pageable);
 
-    @Query(value = "select l from Lift l join fetch l.building b join fetch b.customer c join fetch c.user where (:status is null or l.currentStatus=:status) order by l.id",
-            countQuery = "select count(l) from Lift l where (:status is null or l.currentStatus=:status)")
-    Page<Lift> listAssets(@Param("status") LiftStatus status, Pageable pageable);
+    @Query(value = "select l from Lift l join fetch l.building b join fetch b.customer c join fetch c.user u where (:status is null or l.currentStatus=:status) and (:query is null or lower(concat(coalesce(l.name,''),' ',coalesce(l.liftNumber,''),' ',coalesce(l.serialNumber,''),' ',coalesce(l.manufacturer,''),' ',coalesce(l.model,''),' ',coalesce(b.buildingName,''),' ',coalesce(c.fullName,''))) like lower(concat('%',:query,'%'))) order by l.id",
+            countQuery = "select count(l) from Lift l join l.building b join b.customer c where (:status is null or l.currentStatus=:status) and (:query is null or lower(concat(coalesce(l.name,''),' ',coalesce(l.liftNumber,''),' ',coalesce(l.serialNumber,''),' ',coalesce(l.manufacturer,''),' ',coalesce(l.model,''),' ',coalesce(b.buildingName,''),' ',coalesce(c.fullName,''))) like lower(concat('%',:query,'%')))")
+    Page<Lift> listAssets(@Param("status") LiftStatus status, @Param("query") String query, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Lift l where l.id = :id")
@@ -46,9 +46,9 @@ interface LiftRepository extends JpaRepository<Lift, Long> {
 }
 
 interface AmcContractRepository extends JpaRepository<AmcContract, Long> {
-    @Query(value = "select a from AmcContract a join fetch a.lift l join fetch l.building b join fetch b.customer c join fetch c.user where (:status is null or a.status=:status) order by a.id",
-            countQuery = "select count(a) from AmcContract a where (:status is null or a.status=:status)")
-    Page<AmcContract> listAssets(@Param("status") AmcStatus status, Pageable pageable);
+    @Query(value = "select a from AmcContract a join fetch a.lift l join fetch l.building b join fetch b.customer c join fetch c.user u where (:status is null or a.status=:status) and (:query is null or lower(concat(coalesce(a.amcNumber,''),' ',coalesce(a.plan,''),' ',coalesce(a.coverageDetails,''),' ',coalesce(l.name,''),' ',coalesce(l.liftNumber,''),' ',coalesce(b.buildingName,''),' ',coalesce(c.fullName,''))) like lower(concat('%',:query,'%'))) order by a.id",
+            countQuery = "select count(a) from AmcContract a join a.lift l join l.building b join b.customer c where (:status is null or a.status=:status) and (:query is null or lower(concat(coalesce(a.amcNumber,''),' ',coalesce(a.plan,''),' ',coalesce(a.coverageDetails,''),' ',coalesce(l.name,''),' ',coalesce(l.liftNumber,''),' ',coalesce(b.buildingName,''),' ',coalesce(c.fullName,''))) like lower(concat('%',:query,'%')))")
+    Page<AmcContract> listAssets(@Param("status") AmcStatus status, @Param("query") String query, Pageable pageable);
 
     @Query(value = "select a from AmcContract a join fetch a.lift l join fetch l.building b join fetch b.customer c join fetch c.user u where u.id = :userId and (:status is null or a.status=:status) order by a.id",
             countQuery = "select count(a) from AmcContract a join a.lift l join l.building b join b.customer c join c.user u where u.id = :userId and (:status is null or a.status=:status)")

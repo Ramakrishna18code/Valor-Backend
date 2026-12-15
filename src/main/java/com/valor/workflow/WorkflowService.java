@@ -110,6 +110,7 @@ public class WorkflowService {
         request.setInternalAdminNotes(input.internalAdminNotes()); request.setEstimatedCompletionMinutes(input.estimatedCompletionMinutes());
         request.setSubmissionKey(actor.getRole() == Role.CUSTOMER ? input.submissionKey() : null);
         requests.saveAndFlush(request);
+        checklists.ensureConfiguration(request);
         request.setServiceId(ServiceRequestIds.forRequest(lift == null ? null : lift.getId(), request.getId()));
         requests.flush();
         if(lift!=null&&amcCoverage!=null)amcCoverage.capture(request.getId(),"VISIT",input.preferredVisitDate());
@@ -131,9 +132,9 @@ public class WorkflowService {
     }
 
     @Transactional(readOnly = true)
-    public PageView<RequestView> list(RequestStatus status, RequestPriority priority, int page, int size) {
+    public PageView<RequestView> list(RequestStatus status, RequestPriority priority, String query, int page, int size) {
         User actor = identities.actor(); admin(actor);
-        return page(requests.search(status, priority, paging(page, size)), actor);
+        return page(requests.search(status, priority, query, requestListPaging(page, size)), actor);
     }
 
     @Transactional(readOnly = true)
@@ -439,6 +440,12 @@ public class WorkflowService {
     private Pageable paging(int page, int size) {
         if (page < 0 || size < 1 || size > 100) throw new WorkflowException(400, "Please choose a valid page number.");
         return PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
+    }
+    private Pageable requestListPaging(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) throw new WorkflowException(400, "Please choose a valid page number.");
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "serviceRequestedAt")
+                .and(Sort.by(Sort.Direction.DESC, "createdAt"))
+                .and(Sort.by(Sort.Direction.DESC, "id")));
     }
     private PageView<RequestView> page(Page<ServiceRequest> page, User actor) {
         return new PageView<>(page.getContent().stream().map(r -> view(r, actor)).toList(),

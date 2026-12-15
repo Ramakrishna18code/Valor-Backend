@@ -46,4 +46,14 @@ class ServiceQuotationItem {
 
     @Column(name = "line_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal lineAmount;
+
+    @ManyToOne(fetch=FetchType.LAZY)
+    @JoinColumn(name="group_id")
+    private ServiceQuotationGroup group;
+    @Column(name="display_order",nullable=false) private int displayOrder;
+    @Column(name="pricing_mode",nullable=false,length=16) private String pricingMode="CATALOGUE";
+    @Column(name="listed_unit_amount",precision=12,scale=2) private BigDecimal listedUnitAmount;
+    @Column(name="listed_line_amount",precision=12,scale=2) private BigDecimal listedLineAmount;
+    @Column(name="covered_amount",nullable=false,precision=12,scale=2) private BigDecimal coveredAmount=BigDecimal.ZERO;
+    @Column(name="payable_amount",precision=12,scale=2) private BigDecimal payableAmount;
 }
