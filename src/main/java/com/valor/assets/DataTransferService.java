@@ -43,7 +43,7 @@ class DataTransferService {
         if (version != VERSION) errors.add(new ValidationIssue("document", "", "schemaVersion", "Unsupported schema version."));
         JsonNode entities = document.get("entities");
         if (entities == null || !entities.isObject()) errors.add(new ValidationIssue("document", "", "entities", "Entities object is required."));
-        else entities.fields().forEachRemaining(entry -> {
+        else entities.properties().forEach(entry -> {
             String type = entry.getKey(); JsonNode rows = entry.getValue();
             if (!Set.of("buildings", "lifts", "amcContracts", "assets", "customers", "technicians").contains(type)) {
                 errors.add(new ValidationIssue(type, "", "", "Unsupported entity type.")); return;

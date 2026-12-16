@@ -163,4 +163,8 @@ public final class AssetDtos {
             LocalDateTime createdAt,
             LocalDateTime updatedAt) {}
 
+    public record AmcMonth(String month, String status, LocalDate dueDate, LocalDate visitDate, Long serviceRequestId) {}
+    public record AmcSchedule(Long contractId, Long liftId, String liftName, String amcNumber, String plan,
+            LocalDate startDate, LocalDate endDate, java.util.List<AmcMonth> months) {}
+
 }

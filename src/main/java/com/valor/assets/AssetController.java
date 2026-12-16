@@ -85,6 +85,8 @@ class AssetController {
     ApiResponse<Void> deactivateCustomerBuilding(@PathVariable Long id){assets.deactivateCustomerBuilding(id);return ApiResponse.success("Building deactivated",null,200);}
     @Operation(operationId="getCustomerLifts") @GetMapping("/customers/me/lifts")
     ApiResponse<List<LiftView>> customerLifts(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return ok(assets.customerLifts(page, size));}
+    @Operation(operationId="getCustomerAmcMonths") @GetMapping("/customers/me/amc-months")
+    ApiResponse<List<AmcSchedule>> customerAmcMonths(){return ok(assets.customerAmcMonths());}
     @Operation(operationId="getCustomerLift") @GetMapping("/customers/me/lifts/{id}")
     ApiResponse<LiftView> customerLift(@PathVariable Long id){return ok(assets.customerLift(id));}
     @Operation(operationId="createCustomerLift") @PostMapping("/customers/me/lifts")

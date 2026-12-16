@@ -184,6 +184,15 @@ public class AssetService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public java.util.List<AmcSchedule> customerAmcMonths() {
+        var actor = identities.actor();
+        if (actor.getRole() != Role.CUSTOMER) throw new AccessDeniedException("You do not have permission to access this information.");
+        identities.requireActiveCustomerUser(actor);
+        var result = contracts.findOwned(actor.getId(), AmcStatus.ACTIVE, PageRequest.of(0, MAX_LIST_SIZE, Sort.by(Sort.Direction.ASC, "id")));
+        return result.getContent().stream().map(a -> new AmcSchedule(a.getId(), a.getLift().getId(), a.getLift().getName(), a.getAmcNumber(), a.getPlan(), a.getStartDate(), a.getEndDate(), java.util.List.of())).toList();
+    }
+
     public AmcView createContract(AmcWrite input) {
         identities.requireAdmin();
         Lift lift = activeLift(input.liftId());

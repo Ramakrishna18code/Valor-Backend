@@ -25,7 +25,7 @@ class FinanceWorkflowIntegrationTest {
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties){
         String url=System.getenv("FINANCE_TEST_JDBC_URL");if(url==null||url.isBlank())return;
         if(!url.matches("jdbc:mysql://localhost:3306/valor_world_finance_[A-Za-z0-9_]+(?:\\?.*)?"))throw new IllegalStateException("Finance tests require an isolated local finance database");
-        properties.add("spring.datasource.url",()->url);properties.add("spring.datasource.username",()->System.getenv("FINANCE_TEST_DB_USERNAME"));properties.add("spring.datasource.password",()->System.getenv("FINANCE_TEST_DB_PASSWORD"));properties.add("spring.datasource.driver-class-name",()->"com.mysql.cj.jdbc.Driver");properties.add("spring.jpa.database-platform",()->"org.hibernate.dialect.MySQLDialect");
+        properties.add("spring.datasource.url",()->url);properties.add("spring.datasource.username",()->System.getenv("FINANCE_TEST_DB_USERNAME"));properties.add("spring.datasource.password",()->System.getenv("FINANCE_TEST_DB_PASSWORD"));properties.add("spring.datasource.driver-class-name",()->"com.mysql.cj.jdbc.Driver");
     }
     @Autowired FinanceAccess a;
     @Autowired ServiceFinanceWorkflow jobs;

@@ -96,6 +96,11 @@ public class NotificationService {
                 rows.getTotalElements(), rows.getTotalPages());
     }
 
+    @Transactional(readOnly = true)
+    public long unreadCount() {
+        return notifications.unreadCount(identities.actor().getId(), now());
+    }
+
     public View read(Long id) {
         Long recipient = identities.actor().getId();
         Notification notification = notifications.forRead(id)

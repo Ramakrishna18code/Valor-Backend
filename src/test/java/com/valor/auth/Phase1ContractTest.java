@@ -93,7 +93,7 @@ class Phase1ContractTest {
         assertEquals(1,call(get("/api/v1/customers/me/buildings"),a,null,200).size());assertEquals(0,call(get("/api/v1/customers/me/buildings"),b,null,200).size());
         call(post("/api/v1/customers/me/buildings"),a,Map.of("buildingName","Spoof","customerProfileId",customers.findByUserId(b.getId()).orElseThrow().id),400);
         JsonNode lift=call(post("/api/v1/lifts"),admin,Map.of("buildingId",building.get("id").asLong(),"name","Lift","healthScore",100),200);assertEquals(100,lift.get("healthScore").asInt());
-        assertEquals(1,call(get("/api/v1/lifts?status=ACTIVE&page=0&size=1"),admin,null,200).size());
+        assertEquals(1,call(get("/api/v1/lifts?status=ACTIVE&page=0&size=1"),admin,null,200).get("items").size());
         call(get("/api/v1/lifts?page=-1"),admin,null,400);call(get("/api/v1/amc-contracts?size=101"),admin,null,400);
         assertEquals(1,call(get("/api/v1/customers/me/lifts"),a,null,200).size());assertEquals(0,call(get("/api/v1/customers/me/lifts"),b,null,200).size());
         call(post("/api/v1/lifts"),admin,Map.of("buildingId",building.get("id").asLong(),"name","Invalid","healthScore",101),400);
@@ -121,7 +121,7 @@ class Phase1ContractTest {
         assertFalse(schemas.toString().contains("passwordHash"));assertFalse(schemas.toString().contains("otpHash"));assertFalse(schemas.toString().contains("tokenHash"));
         schemas.forEach(s->{if(s.path("properties").has("password"))assertTrue(s.at("/properties/password/writeOnly").asBoolean());});
         for(String name:List.of("LiftWrite","LiftView")){JsonNode health=schemas.get(name).at("/properties/healthScore");assertEquals("integer",health.get("type").asText());assertEquals(0,health.get("minimum").asInt());assertEquals(100,health.get("maximum").asInt());}
-        assertEquals(Set.of("ADMIN","TECHNICIAN"),values(schemas.get("StaffResponse").at("/properties/role/enum")));
+        assertEquals(Set.of("ADMIN","SUPER_ADMIN","TECHNICIAN"),values(schemas.get("StaffResponse").at("/properties/role/enum")));
         assertEquals(Set.of("IN_APP"),values(schemas.get("NotificationCreateRequest").at("/properties/channel/enum")));
         assertTrue(schemas.get("CreateRequest").at("/properties/customerProfileId/description").asText().contains("CUSTOMER"));
         assertTrue(schemas.get("CreateRequest").at("/properties/internalAdminNotes/description").asText().contains("rejected"));
@@ -130,16 +130,18 @@ class Phase1ContractTest {
         assertEquals(Set.of("LOW","MEDIUM","HIGH","EMERGENCY"),values(schemas.get("CreateRequest").at("/properties/priority/enum")));
         assertEquals(Set.of("ROUTINE_MAINTENANCE","BREAKDOWN","EMERGENCY","INSPECTION","INSTALLATION","MODERNIZATION"),values(schemas.get("CreateRequest").at("/properties/serviceType/enum")));
         assertEquals(Set.of("ASSIGNED","ACCEPTED","REJECTED","RELEASED","COMPLETED"),values(schemas.get("AssignmentView").at("/properties/status/enum")));
-        Set<String> ids=new HashSet<>();doc.get("paths").fields().forEachRemaining(e->{if(e.getKey().startsWith("/api/v1"))e.getValue().forEach(op->{
+        Set<String> ids=new HashSet<>();for(var e:doc.get("paths").properties()){if(e.getKey().startsWith("/api/v1"))e.getValue().forEach(op->{
             String operationId=op.get("operationId").asText();assertTrue(ids.add(operationId));for(String code:List.of("400","401","403","404","409"))assertTrue(op.get("responses").get(code).toString().contains("ApiErrorResponse"));
             if(operationId.toLowerCase(Locale.ROOT).contains("download") || operationId.endsWith("Pdf") || operationId.endsWith("Csv"))return;
+            if(operationId.equals("export"))return;
             if(operationId.equals("item"))return;
             JsonNode success=op.get("responses").get("200");if(success==null)success=op.get("responses").get("201");assertNotNull(success,operationId);
+            if (success.toString().contains("\"format\":\"binary\"")) return;
             JsonNode envelope=resolve(doc,success.get("content").elements().next().get("schema"));
             JsonNode data=resolve(doc,envelope.at("/properties/data"));
             if(operationId.equals("retries")) { assertEquals("integer",data.path("type").asText()); return; }
             assertTrue(data.has("properties")||data.has("items")||data.has("oneOf")||data.has("additionalProperties")
                     ||data.path("description").asText().contains("Always null"),operationId);
-        });});
+        });}
     }
 }

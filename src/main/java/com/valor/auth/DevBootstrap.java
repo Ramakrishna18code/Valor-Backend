@@ -125,8 +125,12 @@ class DevBootstrap {
   }
 
   private void seedPartRequest(String serviceId, TechnicianProfile technician, CustomerProfile customer, String seedNote, String status, String[][] requestedParts) {
-    Number serviceRequestId = (Number) em.createNativeQuery("select id from service_requests where service_id=? or legacy_service_id=? limit 1").setParameter(1, serviceId).setParameter(2, serviceId).getResultStream().findFirst().orElse(null);
-    if (serviceRequestId == null) serviceRequestId = (Number) em.createNativeQuery("select r.id from service_requests r join customer_profiles c on c.id=r.customer_id where c.id=? order by r.id limit 1").setParameter(1, customer.getId()).getResultStream().findFirst().orElse(null);
+    List<?> serviceRequestRows = em.createNativeQuery("select id from service_requests where service_id=? or legacy_service_id=? limit 1").setParameter(1, serviceId).setParameter(2, serviceId).getResultList();
+    Number serviceRequestId = serviceRequestRows.stream().map(Number.class::cast).findFirst().orElse(null);
+    if (serviceRequestId == null) {
+      List<?> customerRequestRows = em.createNativeQuery("select r.id from service_requests r join customer_profiles c on c.id=r.customer_id where c.id=? order by r.id limit 1").setParameter(1, customer.getId()).getResultList();
+      serviceRequestId = customerRequestRows.stream().map(Number.class::cast).findFirst().orElse(null);
+    }
     if (serviceRequestId == null) return;
     if (((Number) em.createNativeQuery("select count(*) from service_request_part_requests where notes=?").setParameter(1, seedNote).getSingleResult()).longValue() > 0) return;
     em.createNativeQuery("insert into service_request_part_requests(service_request_id,technician_profile_id,status,notes,created_at,submitted_at,rejected_at) values (?,?,?,?,now(6),now(6),?)")

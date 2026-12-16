@@ -10,7 +10,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,7 +26,7 @@ import com.valor.realtime.RealtimeEventService;
 class TechnicianReassignmentTest {
     @Autowired MockMvc mvc; @Autowired ObjectMapper json; @Autowired UserRepo users; @Autowired CustomerRepo customers;
     @Autowired TechRepo technicians; @Autowired JwtService jwt; @Autowired JdbcTemplate db; @Autowired EntityManager em;
-    @Autowired NotificationService notificationService; @SpyBean RealtimeEventService realtime;
+    @Autowired NotificationService notificationService; @MockitoSpyBean RealtimeEventService realtime;
 
     record Fixture(User admin, User superAdmin, User customer, User technician, TechnicianProfile profile, long requestId) {}
     private User user(Role role) { User u=new User(); u.setEmail(UUID.randomUUID()+"@example.test"); u.setRole(role); return users.saveAndFlush(u); }

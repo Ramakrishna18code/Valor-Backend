@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import static com.valor.installation.InstallationMilestoneInvoiceDtos.*;
 
@@ -40,8 +41,9 @@ class InstallationMilestoneInvoiceService {
         if(m.getAmount().compareTo(amount)!=0)throw blocked("Milestone amount differs from approved schedule");
         BigDecimal total=amount.add(tax);
         Long customerId=m.getRequest().getCustomer().getId();
-        Number existingNumber=(Number)em.createNativeQuery("select i.id from invoices i join installation_milestones linked on linked.id=i.installation_milestone_id join installation_requests ir on ir.id=linked.installation_request_id where i.installation_milestone_id=? and i.customer_id=ir.customer_id and ir.customer_id=? and i.status not in ('VOID','CANCELLED') order by i.id desc limit 1")
-                .setParameter(1,milestoneId).setParameter(2,customerId).getResultStream().findFirst().orElse(null);
+        List<?> existingRows=em.createNativeQuery("select i.id from invoices i join installation_milestones linked on linked.id=i.installation_milestone_id join installation_requests ir on ir.id=linked.installation_request_id where i.installation_milestone_id=? and i.customer_id=ir.customer_id and ir.customer_id=? and i.status not in ('VOID','CANCELLED') order by i.id desc limit 1")
+                .setParameter(1,milestoneId).setParameter(2,customerId).getResultList();
+        Number existingNumber=existingRows.stream().map(Number.class::cast).findFirst().orElse(null);
         Long existing=existingNumber==null?null:existingNumber.longValue();
         if(existing!=null){m.setInvoiceId(existing);m.setStatus(InstallationMilestoneStatus.INVOICED);return existing(m);}
         em.createNativeQuery("insert into invoices(invoice_number,customer_id,created_by_user_id,description,subtotal,tax_amount,total_amount,currency,status,issued_date,installation_milestone_id) values (?,?,?,?,?,?,?,?,?,?,?)")

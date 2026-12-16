@@ -136,8 +136,8 @@ class ChecklistService {
         Optional<JobChecklist> job = jobs.findByRequestId(requestId);
         if (job.isPresent()) return jobView(job.get());
         ServiceRequest request = requests.findById(requestId).orElseThrow(ChecklistService::missing);
-        ServiceRequestChecklistConfiguration configuration = configurations.findByRequestId(requestId).orElseThrow(ChecklistService::missing);
-        return stateView(request, configuration);
+        ServiceRequestChecklistConfiguration configuration = configurations.findByRequestId(requestId).orElse(null);
+        return configuration == null ? stateViewDefaults(request) : stateView(request, configuration);
     }
     void requireComplete(Long requestId) {
         jobs.findByRequestId(requestId).ifPresent(job -> {
@@ -176,7 +176,7 @@ class ChecklistService {
     }
     private ConfigurationView configurationView(ServiceRequestChecklistConfiguration c) {
         List<SelectionItem> available = c.catalogueTemplate == null ? List.of() : items.findByTemplateIdOrderBySortOrderAscIdAsc(c.catalogueTemplate.id).stream().map(i -> new SelectionItem(i.id,i.label,i.description,i.required,i.sortOrder,i.inputType)).toList();
-        List<Long> selected = c.selectedItemIds == null || c.selectedItemIds.isBlank() ? List.of() : Arrays.stream(c.selectedItemIds.split(",")).filter(s -> !s.isBlank()).map(Long::valueOf).toList();
+        List<Long> selected = parseSelectedIds(c.selectedItemIds);
         return new ConfigurationView(c.request.getId(),c.state,c.state==ChecklistConfigurationState.INITIALIZED,c.catalogueTemplate == null ? null : c.catalogueTemplate.id,c.catalogueTemplate == null ? null : c.catalogueTemplate.name,available,selected,c.version);
     }
     private ConfigurationView configurationViewDefaults(ServiceRequest request) {
@@ -188,6 +188,13 @@ class ChecklistService {
                 .map(i -> new SelectionItem(i.id, i.label, i.description, i.required, i.sortOrder, i.inputType)).toList();
         return new ConfigurationView(request.getId(), ChecklistConfigurationState.NOT_CONFIGURED, false,
                 catalogue == null ? null : catalogue.id, catalogue == null ? null : catalogue.name, available, List.of(), 0);
+    }
+    private static List<Long> parseSelectedIds(String raw) {
+        if (raw == null || raw.isBlank() || "[]".equals(raw.trim())) return List.of();
+        String normalized = raw.trim();
+        if (normalized.startsWith("[") && normalized.endsWith("]")) normalized = normalized.substring(1, normalized.length() - 1).trim();
+        if (normalized.isBlank()) return List.of();
+        return Arrays.stream(normalized.split(",")).map(String::trim).filter(s -> !s.isBlank()).map(Long::valueOf).toList();
     }
     private void refreshStatus(JobChecklist job) {
         List<JobChecklistItem> snapshots = snapshotItems.findByChecklistIdOrderBySortOrderAscIdAsc(job.id);
@@ -244,6 +251,10 @@ class ChecklistService {
         return new JobChecklistView(null, request.getId(), null, configuration.catalogueTemplate == null ? null : configuration.catalogueTemplate.id,
                 configuration.catalogueTemplate == null ? null : configuration.catalogueTemplate.name, 0, JobChecklistStatus.IN_PROGRESS,
                 0, 0, List.of(), List.of(), configuration.updatedAt, configuration.state, configuration.state == ChecklistConfigurationState.NOT_CONFIGURED);
+    }
+    private JobChecklistView stateViewDefaults(ServiceRequest request) {
+        return new JobChecklistView(null, request.getId(), null, null, null, 0, JobChecklistStatus.IN_PROGRESS,
+                0, 0, List.of(), List.of(), null, ChecklistConfigurationState.NOT_CONFIGURED, true);
     }
     private AdminChecklistSummary summaryView(JobChecklist job) {
         List<JobChecklistItem> snapshots = snapshotItems.findByChecklistIdOrderBySortOrderAscIdAsc(job.id);

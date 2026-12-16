@@ -97,7 +97,10 @@ class Stage2AssetsTest {
         }
         JsonNode result = json.readTree(response);
         assertEquals(status < 400, result.get("success").asBoolean());
-        return result.get("data");
+        JsonNode data = result.get("data");
+        if (status < 400 && data != null && data.isObject() && data.has("items"))
+            return data.get("items");
+        return data;
     }
     private long building(User admin, CustomerProfile owner) throws Exception {
         return request(post("/api/v1/buildings"), admin,

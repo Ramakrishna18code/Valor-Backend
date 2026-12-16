@@ -38,7 +38,7 @@ class StaffOpenApiTest {
         JsonNode request=resolve(doc,content(doc.at("/paths/~1api~1v1~1admin~1users/post/requestBody")));
         JsonNode role=request.at("/properties/role");
         Set<String> roles=new HashSet<>();role.get("enum").forEach(v->roles.add(v.asText()));
-        assertEquals(Set.of("ADMIN","TECHNICIAN"),roles);
+        assertEquals(Set.of("ADMIN","SUPER_ADMIN","TECHNICIAN"),roles);
         assertEquals("TECHNICIAN",role.get("example").asText());
         assertTrue(request.at("/properties/password/writeOnly").asBoolean());
         assertEquals("password",request.at("/properties/password/format").asText());

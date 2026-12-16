@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.RepeatedTest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -36,26 +36,26 @@ class WebhookMysqlSpringLifecycleTest {
     @Autowired CommerceService service;
     @Autowired JdbcTemplate jdbc;
 
-    @MockBean AssetIdentityAccess identities;
-    @MockBean CommerceCustomerRepository customers;
-    @MockBean CommerceBuildingRepository buildings;
-    @MockBean CommerceLiftRepository lifts;
-    @MockBean CommerceAmcRepository amcs;
-    @MockBean CommerceRequestRepository requests;
-    @MockBean CommerceAssignmentRepository assignments;
-    @MockBean CommerceReportRepository reports;
-    @MockBean PaymentRecordRepository payments;
-    @MockBean InvoiceRepository invoices;
-    @MockBean CashPaymentOtpRepository cashOtps;
-    @MockBean SupportTicketRepository tickets;
-    @MockBean AmcRenewalRequestRepository renewals;
-    @MockBean AssetDocumentRepository documents;
-    @MockBean PaymentRefundRepository refunds;
-    @MockBean AssetDocumentStorage storage;
-    @MockBean PaymentGateway paymentGateway;
-    @MockBean AuditService audit;
-    @MockBean EmailEventService emails;
-    @MockBean PricingService pricing;
+    @MockitoBean AssetIdentityAccess identities;
+    @MockitoBean CommerceCustomerRepository customers;
+    @MockitoBean CommerceBuildingRepository buildings;
+    @MockitoBean CommerceLiftRepository lifts;
+    @MockitoBean CommerceAmcRepository amcs;
+    @MockitoBean CommerceRequestRepository requests;
+    @MockitoBean CommerceAssignmentRepository assignments;
+    @MockitoBean CommerceReportRepository reports;
+    @MockitoBean PaymentRecordRepository payments;
+    @MockitoBean InvoiceRepository invoices;
+    @MockitoBean CashPaymentOtpRepository cashOtps;
+    @MockitoBean SupportTicketRepository tickets;
+    @MockitoBean AmcRenewalRequestRepository renewals;
+    @MockitoBean AssetDocumentRepository documents;
+    @MockitoBean PaymentRefundRepository refunds;
+    @MockitoBean AssetDocumentStorage storage;
+    @MockitoBean PaymentGateway paymentGateway;
+    @MockitoBean AuditService audit;
+    @MockitoBean EmailEventService emails;
+    @MockitoBean PricingService pricing;
 
     @Test
     void realSpringTransactionCommitsOneEventAndDuplicateIsNoOp() {

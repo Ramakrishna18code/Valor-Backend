@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -21,13 +23,14 @@ class JwtFilter extends OncePerRequestFilter {
     final UserRepo users;
     final PermissionService permissions;
     final AuthService sessions;
+    final Environment environment;
     @Value("${spring.profiles.active:}") String activeProfiles;
 
-    JwtFilter(JwtService j, UserRepo u, PermissionService p) { this(j, u, p, null); }
+    JwtFilter(JwtService j, UserRepo u, PermissionService p) { this(j, u, p, null, null); }
 
     @Autowired
-    JwtFilter(JwtService j, UserRepo u, PermissionService p, AuthService s) {
-        jwt = j; users = u; permissions = p; sessions = s;
+    JwtFilter(JwtService j, UserRepo u, PermissionService p, AuthService s, Environment e) {
+        jwt = j; users = u; permissions = p; sessions = s; environment = e;
     }
 
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -39,7 +42,8 @@ class JwtFilter extends OncePerRequestFilter {
                 String token = header.substring(7);
                 String sessionId = jwt.sessionId(token);
                 User user = users.findById(jwt.subject(token)).orElse(null);
-                boolean sessionValid = user == null || sessions == null || (sessionId == null && activeProfiles.contains("test")) || sessions.validAccessSession(sessionId, user);
+                boolean testWithoutSession = sessionId == null && environment != null && environment.acceptsProfiles(Profiles.of("test"));
+                boolean sessionValid = user == null || sessions == null || testWithoutSession || sessions.validAccessSession(sessionId, user);
                 if (user != null && user.isActive() && !user.isLocked()
                         && (user.getLockedUntil() == null || !user.getLockedUntil().isAfter(LocalDateTime.now()))
                         && sessionValid) {

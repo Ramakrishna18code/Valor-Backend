@@ -22,11 +22,21 @@ final class CommunicationDtos {
             boolean otpSmsEnabled, boolean otpWhatsappEnabled, boolean serviceNotificationsEnabled,
             boolean billingNotificationsEnabled, boolean appointmentNotificationsEnabled, boolean jobNotificationsEnabled,
             boolean visitNotificationsEnabled, boolean systemNotificationsEnabled, boolean criticalAlertsEnabled,
-            boolean reportNotificationsEnabled) {}
+            boolean reportNotificationsEnabled, boolean promotionalWhatsappEnabled, boolean promotionalSmsEnabled,
+            boolean promotionalEmailEnabled, String financePreferredMobileChannel, boolean mobileContactPresent) {}
+    record CustomerPreferenceRequest(boolean promotionalWhatsappEnabled, boolean promotionalSmsEnabled, boolean promotionalEmailEnabled, String financePreferredMobileChannel) {}
     record MessageView(Long id, Long eventId, String eventType, Long recipientUserId, String recipientMasked,
-            CommunicationChannel channel, CommunicationStatus status, String provider, String providerMessageId,
-            String templateKey, int retryCount, int maxRetryCount, LocalDateTime nextRetryAt,
+            CommunicationRecipientType recipientType, CommunicationChannel channel, CommunicationCategory businessCategory,
+            CommunicationDirection direction, String locale, CommunicationStatus status, String provider, String providerMessageId,
+            String templateKey, String subject, String body, boolean sensitiveRedacted,
+            Long serviceRequestId, Long serviceVisitId, Long invoiceId, Long paymentId, Long amcContractId, Long liftId, Long buildingId,
+            int retryCount, int maxRetryCount, LocalDateTime nextRetryAt,
             String failureReason, LocalDateTime sentAt, LocalDateTime deliveredAt, LocalDateTime failedAt,
             LocalDateTime createdAt, LocalDateTime updatedAt) {}
+    record StatusEventView(Long id, CommunicationStatus previousStatus, CommunicationStatus newStatus, String provider,
+            String providerMessageId, int attemptNumber, String safeReason, LocalDateTime occurredAt) {}
     record PageView(List<MessageView> items, int page, int size, long totalElements, int totalPages) {}
+    record MessageDetail(MessageView message, List<StatusEventView> statusHistory) {}
+    record ConsentEventView(Long id, CommunicationChannel channel, String purpose, Boolean previousState,
+            boolean newState, String source, String consentVersion, LocalDateTime recordedAt) {}
 }

@@ -17,6 +17,11 @@ class NotificationController {
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.success("Success", service.inbox(status, page, size), 200);
     }
+    @Operation(operationId="getUnreadNotificationCount")
+    @GetMapping("/unread-count")
+    ApiResponse<java.util.Map<String, Long>> unreadCount() {
+        return ApiResponse.success("Success", java.util.Map.of("count", service.unreadCount()), 200);
+    }
     @Operation(operationId="createNotification")
     @PostMapping
     ApiResponse<View> create(@Valid @RequestBody Create input) {

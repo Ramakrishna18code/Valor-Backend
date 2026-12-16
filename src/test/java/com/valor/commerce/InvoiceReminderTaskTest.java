@@ -41,7 +41,7 @@ class InvoiceReminderTaskTest {
 
         verify(invoices, times(5)).findCollectibleDueBetween(any(), any(), eq(Set.of(InvoiceStatus.PAID, InvoiceStatus.CANCELLED, InvoiceStatus.VOID)), argThat(p -> p.getPageSize() == 2));
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<java.util.Map<String,String>> vars = ArgumentCaptor.forClass(java.util.Map.class);
+        @SuppressWarnings("unchecked") ArgumentCaptor<java.util.Map<String,String>> vars = ArgumentCaptor.forClass((Class<java.util.Map<String,String>>) (Class<?>) java.util.Map.class);
         verify(communications, times(5)).enqueuePaymentReminder(isNull(), vars.capture(), key.capture());
         assertTrue(key.getAllValues().contains("PAYMENT_REMINDER:42:BEFORE_3_DAYS:CUSTOMER"));
         assertTrue(key.getAllValues().contains("PAYMENT_REMINDER:42:DUE_TODAY:CUSTOMER"));

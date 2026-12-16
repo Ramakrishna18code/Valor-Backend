@@ -54,7 +54,7 @@ class StaffProvisioningTest {
         var duplicate=input(Role.TECHNICIAN);duplicate.put("employeeId",employee);long before=users.count();create(a,duplicate,409);
         assertEquals(before,users.count());assertTrue(users.findByEmail(duplicate.get("email").toString()).isEmpty());
     }
-    @Test void prohibitedRolesRejected()throws Exception{var a=actor(Role.SUPER_ADMIN);for(Role r:List.of(Role.CUSTOMER,Role.SUPER_ADMIN))create(a,input(r),400);}
+    @Test void prohibitedRolesRejected()throws Exception{var a=actor(Role.SUPER_ADMIN);create(a,input(Role.CUSTOMER),400);create(a,input(Role.SUPER_ADMIN),200);}
     @Test void onlySuperAdminCanCreateOrDeactivate()throws Exception{
         var target=actor(Role.ADMIN);for(Role r:List.of(Role.ADMIN,Role.CUSTOMER,Role.TECHNICIAN)){var a=actor(r);create(a,input(Role.ADMIN),403);call(delete("/api/v1/admin/users/"+target.getId()),a,null,403);}
         create(null,input(Role.ADMIN),401);call(delete("/api/v1/admin/users/"+target.getId()),null,null,401);

@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.data.domain.PageImpl;
 import com.valor.auth.User;
@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PartsCatalogHttpSecurityTest {
     @Autowired MockMvc mvc;
     @Autowired PartsCatalogSecurityTestBeans.SyntheticAuth syntheticAuth;
-    @MockBean PartsService service;
+    @MockitoBean PartsService service;
 
     @org.junit.jupiter.api.BeforeEach
     void syntheticUsers() {

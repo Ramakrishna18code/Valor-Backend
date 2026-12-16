@@ -19,6 +19,9 @@ interface NotificationRepository extends Repository<Notification, Long> {
     Page<Notification> inbox(@Param("recipientId") Long recipientId, @Param("asOf") LocalDateTime asOf,
             @Param("status") NotificationStatus status, Pageable page);
 
+    @Query("select count(n) from Notification n where n.recipient.id = :recipientId and n.channel = com.valor.notifications.NotificationChannel.IN_APP and n.status <> com.valor.notifications.NotificationStatus.READ and (n.scheduledAt is null or n.scheduledAt <= :asOf)")
+    long unreadCount(@Param("recipientId") Long recipientId, @Param("asOf") LocalDateTime asOf);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select n from Notification n where n.id = :id")
     Optional<Notification> forRead(@Param("id") Long id);

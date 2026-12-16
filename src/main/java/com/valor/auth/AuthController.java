@@ -21,7 +21,12 @@ class AuthController {
         SessionResult tokens=auth.sessionDetails(user);CurrentUser me=summary(user, tokens.authenticatedAt(), tokens.sessionExpiresAt());
         return ApiResponse.success("Authenticated",new Authentication(tokens.accessToken(),tokens.refreshToken(),user.getRole(),user.getId(),me.customerProfile(),me.technicianProfile(),tokens.authenticatedAt(),tokens.sessionExpiresAt()),200);
     }
-    private CurrentUser summary(User u) { SessionMetadata session=auth.metadata(identities.sessionId(),u); return summary(u,session.authenticatedAt(),session.sessionExpiresAt()); }
+    private CurrentUser summary(User u) {
+        SessionMetadata session = u.getRole() == Role.SUPER_ADMIN
+                ? auth.metadata(identities.sessionId(), u)
+                : new SessionMetadata(null, null);
+        return summary(u, session.authenticatedAt(), session.sessionExpiresAt());
+    }
     private CurrentUser summary(User u,java.time.LocalDateTime authenticatedAt,java.time.LocalDateTime sessionExpiresAt) {
         CustomerSummary customer=customers.findByUserId(u.getId()).map(p->new CustomerSummary(p.id,p.fullName,u.getEmail(),u.getPhone(),p.alternatePhone,p.companyName,p.address,p.status,p.active,p.referralCode)).orElse(null);
         TechnicianSummary technician=technicians.findByUserId(u.getId()).map(p->new TechnicianSummary(p.id,p.employeeId,p.assignedArea,p.specialization,p.availabilityStatus,p.active)).orElse(null);

@@ -50,7 +50,7 @@ class AdminDirectoriesTest {
         var row=call("customers?q="+key+"&size=1",a,200).get("items").get(0);
         assertEquals(first.id,row.get("customerProfileId").asLong());assertEquals(first.user.getId(),row.get("userId").asLong());assertEquals(first.fullName,row.get("fullName").asText());
         Set<String> fields=new HashSet<>();row.fieldNames().forEachRemaining(fields::add);
-        assertEquals(Set.of("userId","customerProfileId","fullName","email","phone","active","status"),fields);
+        assertEquals(Set.of("userId","customerProfileId","fullName","email","phone","active","status","createdAt","updatedAt"),fields);
         assertEquals(second.id,call("customers?q="+key+"&size=1&page=1",a,200).get("items").get(0).get("customerProfileId").asLong());
     }
     @Test void searchesAllSupportedFieldsCaseInsensitively() throws Exception {

@@ -1,5 +1,7 @@
 package com.valor.security;
 
+import com.valor.auth.User;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,10 +26,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;
+    private final EntityManager entityManager;
 
-    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserDetailsService userDetailsService) {
+    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, UserDetailsService userDetailsService, EntityManager entityManager) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userDetailsService = userDetailsService;
+        this.entityManager = entityManager;
     }
 
     @Override
@@ -53,7 +57,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
-                UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+                UserDetails userDetails = canonicalUserDetails(username);
+                if (userDetails == null) userDetails = userDetailsService.loadUserByUsername(username);
                 if (jwtTokenProvider.isTokenValid(jwt, userDetails)) {
                     UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                             userDetails,
@@ -69,5 +74,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private UserDetails canonicalUserDetails(String subject) {
+        try {
+            Long id = Long.valueOf(subject);
+            User user = entityManager.find(User.class, id);
+            if (user == null) return null;
+            return org.springframework.security.core.userdetails.User.withUsername(subject)
+                    .password("")
+                    .roles(user.getRole().name())
+                    .disabled(!user.isActive())
+                    .accountLocked(user.isLocked())
+                    .build();
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 }

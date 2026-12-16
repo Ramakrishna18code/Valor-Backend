@@ -1064,7 +1064,12 @@ class CommercePaymentIntegrityTest {
         }
 
         when(payments.findByIdGreaterThanOrderByIdAsc(anyLong(), any()))
-                .thenReturn(batch, List.of(), batch, List.of());
+                .thenAnswer(new org.mockito.stubbing.Answer<List<PaymentRecord>>() {
+                    private int call;
+                    @Override public List<PaymentRecord> answer(org.mockito.invocation.InvocationOnMock invocation) {
+                        return switch (call++) { case 0, 2 -> batch; default -> List.of(); };
+                    }
+                });
 
         assertEquals(1, service.reconciliation().size());
         assertEquals(1, service.reconciliation().size());

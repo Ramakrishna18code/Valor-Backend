@@ -12,9 +12,16 @@ class CommunicationController {
     CommunicationController(CommunicationService service) { this.service = service; }
 
     @GetMapping("/messages")
-    ApiResponse<PageView> messages(@RequestParam(required=false) CommunicationStatus status,
+    ApiResponse<PageView> messages(@RequestParam(required=false) CommunicationStatus status, @RequestParam(required=false) CommunicationChannel channel,
+            @RequestParam(required=false) CommunicationCategory category, @RequestParam(required=false) CommunicationRecipientType recipientType,
+            @RequestParam(required=false) String q, @RequestParam(required=false) java.time.LocalDateTime fromDate, @RequestParam(required=false) java.time.LocalDateTime toDate,
             @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) {
-        return ApiResponse.success("Communication messages", service.list(status, page, size), 200);
+        return ApiResponse.success("Communication messages", service.adminList(status, channel, category, recipientType, q, fromDate, toDate, page, size), 200);
+    }
+
+    @GetMapping("/messages/{id}")
+    ApiResponse<MessageDetail> detail(@PathVariable Long id) {
+        return ApiResponse.success("Communication message", service.adminDetail(id), 200);
     }
 
     @PostMapping("/events")
@@ -40,5 +47,10 @@ class CommunicationController {
     @PutMapping("/preferences/{userId}")
     ApiResponse<PreferenceView> preferences(@PathVariable Long userId, @Valid @RequestBody PreferenceRequest input) {
         return ApiResponse.success("Communication preferences", service.preferences(userId, input), 200);
+    }
+
+    @GetMapping("/preferences/{userId}/consent-history")
+    ApiResponse<java.util.List<ConsentEventView>> consentHistory(@PathVariable Long userId) {
+        return ApiResponse.success("Communication consent history", service.consentHistory(userId), 200);
     }
 }

@@ -110,7 +110,6 @@ public class WorkflowService {
         request.setInternalAdminNotes(input.internalAdminNotes()); request.setEstimatedCompletionMinutes(input.estimatedCompletionMinutes());
         request.setSubmissionKey(actor.getRole() == Role.CUSTOMER ? input.submissionKey() : null);
         requests.saveAndFlush(request);
-        checklists.ensureConfiguration(request);
         request.setServiceId(ServiceRequestIds.forRequest(lift == null ? null : lift.getId(), request.getId()));
         requests.flush();
         if(lift!=null&&amcCoverage!=null)amcCoverage.capture(request.getId(),"VISIT",input.preferredVisitDate());

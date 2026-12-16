@@ -32,7 +32,7 @@ class WorkflowErrorHandlerTest {
     void reportsTheFieldForMalformedValuesWithoutEchoingTheValue() {
         var cause = InvalidFormatException.from(null, "invalid", "private-value", java.time.LocalDate.class);
         cause.prependPath(WorkflowDtos.CreateRequest.class, "preferredVisitDate");
-        var error = new HttpMessageNotReadableException("Unreadable request", cause);
+        var error = new HttpMessageNotReadableException("Unreadable request", cause, null);
 
         var response = handler.invalidBody(error);
 

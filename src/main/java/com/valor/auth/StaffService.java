@@ -28,8 +28,12 @@ class StaffService {
         return actor;
     }
     StaffController.View create(StaffController.Create input) {
-        actor();
-        if(input.role()!=Role.ADMIN && input.role()!=Role.SUPER_ADMIN && input.role()!=Role.TECHNICIAN) throw new IllegalArgumentException("Invalid staff role");
+        User administrator = actor();
+        // Only a Super Admin may provision another Super Admin. Ordinary staff
+        // provisioning remains limited to Admin and Technician identities.
+        if(input.role()!=Role.ADMIN && input.role()!=Role.TECHNICIAN
+                && !(input.role()==Role.SUPER_ADMIN && administrator.getRole()==Role.SUPER_ADMIN))
+            throw new IllegalArgumentException("Invalid staff role");
         String email=auth.normEmail(input.email());
         if(email==null || !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || input.password()!=null
                 && !input.password().isBlank() && input.password().getBytes(StandardCharsets.UTF_8).length>72)
