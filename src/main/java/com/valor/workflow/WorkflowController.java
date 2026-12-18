@@ -33,6 +33,10 @@ class WorkflowController {
     @Operation(operationId="autoAssignPendingServiceRequests")
     @PostMapping("/admin/service-requests/auto-assign")
     ApiResponse<WorkflowService.AutoAssignSummary> autoAssign() { return ok(service.autoAssignPending()); }
+    @GetMapping("/admin/service-requests/{id}/assignment-candidates")
+    ApiResponse<java.util.List<AssignmentCandidate>> candidates(@PathVariable Long id, @RequestParam(required=false) java.util.Set<String> overrides) { return ok(service.assignmentCandidates(id, overrides)); }
+    @PostMapping("/admin/service-requests/{id}/assignment-retry")
+    ApiResponse<Void> retry(@PathVariable Long id) { service.retryAssignment(id); return ok(null); }
     @Operation(operationId="serviceRequestAccept")
     @PostMapping("/service-requests/{id}/assignments/{assignmentId}/accept")
     ApiResponse<Detail> accept(@PathVariable Long id, @PathVariable Long assignmentId) { return ok(service.accept(id, assignmentId)); }

@@ -11,11 +11,14 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import static com.valor.workflow.WorkflowDtos.*;
 
 @Service
 @Transactional
 public class WorkflowService {
+    private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.valor.commerce.FinanceAccess financeAccess;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -37,6 +40,14 @@ public class WorkflowService {
     private final EmailEventService emails;
     private final NotificationService notifications;
     private final RealtimeEventService realtime;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private AutoAssignmentActorRepository autoAssignmentActors;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.valor.auth.AutoAssignmentSettings autoAssignmentSettings;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private AssignmentEvaluationService assignmentEvaluation;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private AssignmentRetryRepository assignmentRetries;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private ReassignmentRepository reassignmentRequests;
     @Value("${app.location.estimate-speed-kmh:25}") private double estimateSpeedKmh;
@@ -116,6 +127,9 @@ public class WorkflowService {
         event(request, null, actor, null);
         audit.record("SERVICE_REQUEST_CREATE", "SERVICE_REQUEST", request.getId(), "Created service request customer=" + owner.getId() + ",lift=" + (lift == null ? null : lift.getId()),
                 null, requestSummary(request, null), "SUCCESS");
+        if (assignmentRetries != null && autoAssignmentSettings != null && autoAssignmentSettings.autoAssignmentEnabled()) {
+            scheduleRetry(request, "Queued after service-request creation; awaiting committed request evaluation.");
+        }
         emails.serviceRequestCreated(owner.getUser().getId(), owner.getFullName(), request.getId(), request.getServiceId(), request.getTitle(), request.getStatus().name());
         realtime.publish("SERVICE_REQUEST_CREATED", "SERVICE_REQUEST", request.getId(), request.getStatus().name(), Set.of(owner.getUser().getId()));
         return detail(request, actor);
@@ -145,11 +159,23 @@ public class WorkflowService {
 
     public Detail assign(Long id, AssignRequest input) {
         User actor = identities.actor(); admin(actor);
+        return assignAs(id, input, actor);
+    }
+
+    private Detail assignAs(Long id, AssignRequest input, User actor) {
         ServiceRequest request = locked(id); nonterminal(request);
+        Set<String> overrides = input.overrides() == null ? Set.of() : Set.copyOf(input.overrides());
+        Set<String> allowedOverrides = Set.of(AssignmentEvaluationService.AREA, AssignmentEvaluationService.WORKLOAD, AssignmentEvaluationService.SPECIALIZATION);
+        if (!allowedOverrides.containsAll(overrides)) throw new WorkflowException(400, "Unsupported assignment override.");
+        if (!overrides.isEmpty() && blank(input.overrideReason())) throw new WorkflowException(400, "Explain why the assignment exception is required.");
         TechnicianReassignmentRequest pendingReassignment = reassignmentRequests == null ? null
                 : reassignmentRequests.findByServiceRequestIdAndStatus(request.getId(), ReassignmentStatus.PENDING)
                         .map(row -> reassignmentRequests.lockById(row.getId()).orElse(row)).orElse(null);
         var technician = profiles.activeTechnician(input.technicianProfileId());
+        if (!overrides.isEmpty() && assignmentEvaluation != null) {
+            var candidate = assignmentEvaluation.evaluate(request, technician, overrides);
+            if (!candidate.eligible()) throw new WorkflowException(409, "Technician still fails mandatory assignment conditions: " + String.join(", ", candidate.failedConditions()));
+        }
         TechnicianAssignment previous = assignments.active(id).orElse(null);
         Long previousTechnicianId = previous == null ? null : previous.getTechnician().getId();
         if (previous == null && request.getStatus() != RequestStatus.PENDING) throw conflict();
@@ -165,10 +191,10 @@ public class WorkflowService {
         // Reassignment is an operational event: preserve advanced lifecycle state, never regress it.
         event(request, from, actor, input.notes());
         requests.flush();
-        audit.record(previousTechnicianId == null ? "SERVICE_REQUEST_ASSIGN" : "SERVICE_REQUEST_REASSIGN", "SERVICE_REQUEST", request.getId(),
+        audit.record(overrides.isEmpty() ? (previousTechnicianId == null ? "SERVICE_REQUEST_ASSIGN" : "SERVICE_REQUEST_REASSIGN") : "SERVICE_REQUEST_ASSIGN_OVERRIDE", "SERVICE_REQUEST", request.getId(),
                 "Assigned technician request=" + request.getId(),
                 "status=" + from + ",technician=" + previousTechnicianId,
-                "status=" + request.getStatus() + ",technician=" + technician.getId(), "SUCCESS");
+                "status=" + request.getStatus() + ",technician=" + technician.getId() + (overrides.isEmpty() ? "" : ",overrides=" + overrides + ",reason=" + input.overrideReason()), "SUCCESS");
         if (pendingReassignment != null) {
             pendingReassignment.setStatus(ReassignmentStatus.CANCELLED);
             pendingReassignment.setReviewedBy(actor);
@@ -178,19 +204,34 @@ public class WorkflowService {
             audit.record("TECHNICIAN_REASSIGNMENT_CANCEL", "TECHNICIAN_REASSIGNMENT_REQUEST", pendingReassignment.getId(),
                     "Pending request superseded by Admin assignment", "status=PENDING", "status=CANCELLED", "SUCCESS");
         }
-        emails.technicianAssignment(technician.getUser().getId(), technician.getEmployeeId(), request.getId(), request.getServiceId(), request.getTitle());
-        notifications.createSystem(technician.getUser().getId(), "New job assigned",
-                "Request #" + request.getId() + " (" + request.getServiceId() + ") was assigned to you. Open Jobs to review and accept it.");
+        try { emails.technicianAssignment(technician.getUser().getId(), technician.getEmployeeId(), request.getId(), request.getServiceId(), request.getTitle()); }
+        catch (RuntimeException failure) { recordNotificationFailure(request, "EMAIL", failure); }
+        try { notifications.createSystem(technician.getUser().getId(), "New job assigned",
+                "Request #" + request.getId() + " (" + request.getServiceId() + ") was assigned to you. Open Jobs to review and accept it."); }
+        catch (RuntimeException failure) { recordNotificationFailure(request, "SYSTEM", failure); }
         Set<Long> assignmentRecipients = new HashSet<>(); assignmentRecipients.add(technician.getUser().getId());
         if (previous != null) assignmentRecipients.add(previous.getTechnician().getUser().getId());
         assignmentRecipients.add(request.getCustomer().getUser().getId());
-        realtime.publish("JOB_ASSIGNMENT_CHANGED", "SERVICE_REQUEST", request.getId(), request.getStatus().name(), assignmentRecipients);
+        try { realtime.publish("JOB_ASSIGNMENT_CHANGED", "SERVICE_REQUEST", request.getId(), request.getStatus().name(), assignmentRecipients); }
+        catch (RuntimeException failure) { recordNotificationFailure(request, "REALTIME", failure); }
         return detail(request, actor);
+    }
+
+    private void recordNotificationFailure(ServiceRequest request, String channel, RuntimeException failure) {
+        log.warn("Assignment notification failed request={} channel={}", request.getId(), channel, failure);
+        try { audit.record("SERVICE_REQUEST_ASSIGNMENT_NOTIFICATION_FAILED", "SERVICE_REQUEST", request.getId(),
+                "Assignment persisted but notification failed: " + channel, null, "channel=" + channel, "FAILED"); }
+        catch (RuntimeException auditFailure) { log.warn("Unable to record notification failure request={}", request.getId(), auditFailure); }
     }
 
     public AutoAssignSummary autoAssignPending() {
         User actor = identities.actor(); admin(actor);
-        List<TechnicianProfile> available = autoAssignTechnicians.availableTechnicians();
+        return runAutomaticAssignment();
+    }
+
+    AutoAssignSummary runAutomaticAssignment() {
+        User actor = autoAssignmentActors == null ? null : autoAssignmentActors.activeAdminActors().stream().findFirst().orElse(null);
+        if (actor == null) return new AutoAssignSummary(0, 0, List.of());
         List<ServiceRequest> pending = requests.findByStatusOrderByIdAsc(RequestStatus.PENDING).stream()
                 .sorted(Comparator.comparing((ServiceRequest request) -> request.getPriority() != RequestPriority.EMERGENCY)
                         .thenComparing(ServiceRequest::getId)).toList();
@@ -201,19 +242,45 @@ public class WorkflowService {
                 skipped.add(new AutoAssignSkipped(request.getId(), "Already has an active technician assignment."));
                 continue;
             }
-            TechnicianProfile technician = available.stream()
-                    .filter(candidate -> eligibleForAutoAssignment(request, candidate))
-                    .min(Comparator.comparingInt((TechnicianProfile candidate) -> matchingScore(request, candidate))
-                            .thenComparingLong(candidate -> assignments.activeCount(candidate.getId()))
-                            .thenComparing(TechnicianProfile::getId)).orElse(null);
-            if (technician == null) {
-                skipped.add(new AutoAssignSkipped(request.getId(), autoAssignReason(request, available)));
+            var candidates = assignmentEvaluation == null ? List.<AssignmentEvaluationService.Candidate>of()
+                    : assignmentEvaluation.evaluate(request, Set.of(), true);
+            var best = candidates.stream().filter(AssignmentEvaluationService.Candidate::eligible).findFirst().orElse(null);
+            if (best == null) {
+                if (assignmentRetries != null) scheduleRetry(request, "No eligible technician after candidate evaluation.");
+                String reason = candidates.isEmpty() ? "No technician is currently available." : String.join(", ", candidates.get(0).failedConditions());
+                skipped.add(new AutoAssignSkipped(request.getId(), reason));
                 continue;
             }
-            assign(request.getId(), new AssignRequest(technician.getId(), "Auto-assigned by availability, service match, and active workload."));
+            assignAs(request.getId(), new AssignRequest(best.technicianId(), "Auto-assigned by the shared candidate evaluation engine.", Set.of(), null), actor);
+            if (assignmentRetries != null) assignmentRetries.findByRequestId(request.getId()).ifPresent(retry -> { retry.status = "ASSIGNED"; assignmentRetries.save(retry); });
             assigned++;
         }
         return new AutoAssignSummary(assigned, skipped.size(), skipped);
+    }
+
+    public List<AssignmentCandidate> assignmentCandidates(Long id, Set<String> overrides) {
+        User actor = identities.actor(); admin(actor);
+        ServiceRequest request = requests.findById(id).orElseThrow(WorkflowService::missing);
+        if (assignmentEvaluation == null) return List.of();
+        return assignmentEvaluation.evaluate(request, overrides == null ? Set.of() : overrides, false).stream()
+                .map(c -> new AssignmentCandidate(c.technicianId(), c.employeeId(), c.assignedArea(), c.specialization(), c.availabilityStatus(), c.workload(), c.eligible(), c.failedConditions(), c.warnings(), c.score())).toList();
+    }
+
+    public void retryAssignment(Long id) {
+        User actor = identities.actor(); admin(actor);
+        ServiceRequest request = locked(id); nonterminal(request);
+        if (assignmentRetries != null) {
+            AssignmentRetry retry = assignmentRetries.findByRequestId(id).orElseGet(() -> AssignmentRetry.schedule(request));
+            retry.status = "PENDING"; retry.nextAttemptAt = LocalDateTime.now(); retry.lastOutcome = "Manual retry requested by Admin.";
+            assignmentRetries.save(retry);
+        }
+    }
+
+    private void scheduleRetry(ServiceRequest request, String outcome) {
+        if (assignmentRetries.findByRequestId(request.getId()).isPresent()) return;
+        AssignmentRetry retry = AssignmentRetry.schedule(request);
+        retry.lastOutcome = outcome;
+        assignmentRetries.save(retry);
     }
 
     private String autoAssignReason(ServiceRequest request, List<TechnicianProfile> available) {

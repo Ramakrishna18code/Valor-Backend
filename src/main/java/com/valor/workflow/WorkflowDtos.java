@@ -6,6 +6,7 @@ import jakarta.validation.constraints.*;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.*;
 import java.util.List;
+import java.util.Set;
 
 public final class WorkflowDtos {
     private WorkflowDtos() {}
@@ -21,7 +22,10 @@ public final class WorkflowDtos {
             @Size(max = 2000) String customerRemarks, LocalDate preferredVisitDate,
             @Size(max = 80) String preferredTimeSlot, @Schema(description="Admin-only input. CUSTOMER submissions are rejected.") @Size(max = 2000) String internalAdminNotes,
             @PositiveOrZero Integer estimatedCompletionMinutes, @Size(min = 8, max = 80) String submissionKey) implements StrictWrite {}
-    public record AssignRequest(@NotNull @Positive Long technicianProfileId, @Size(max = 2000) String notes) implements StrictWrite {}
+    public record AssignRequest(@NotNull @Positive Long technicianProfileId, @Size(max = 2000) String notes,
+            Set<String> overrides, @Size(max = 1000) String overrideReason) implements StrictWrite {}
+    public record AssignmentCandidate(Long technicianProfileId, String employeeId, String assignedArea, String specialization,
+            String availabilityStatus, long activeWorkload, boolean eligible, List<String> failedConditions, List<String> warnings, int score) {}
     public record StatusRequest(@NotNull RequestStatus toStatus, @Size(max = 2000) String notes,
             @DecimalMin("-90.0") @DecimalMax("90.0") java.math.BigDecimal startLatitude,
             @DecimalMin("-180.0") @DecimalMax("180.0") java.math.BigDecimal startLongitude) implements StrictWrite {}

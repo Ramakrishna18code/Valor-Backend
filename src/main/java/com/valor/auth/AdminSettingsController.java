@@ -60,7 +60,7 @@ class AdminSettingsController {
 
 @Service
 @Transactional
-class AdminSettingsService {
+class AdminSettingsService implements AutoAssignmentSettings {
     private static final Set<String> CURRENCIES = Set.of("INR", "USD", "AED");
     private static final Set<String> DATE_FORMATS = Set.of("DD MMM YYYY", "MM/DD/YYYY", "YYYY-MM-DD");
 
@@ -102,6 +102,10 @@ class AdminSettingsService {
         audit.record("SETTINGS_UPDATE", "ADMIN_SETTINGS", 1, "Updated admin settings", before, after, "SUCCESS");
         return view(settings);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean autoAssignmentEnabled() { return current(false).autoAssignRequestsEnabled; }
 
     private AdminSettings current(boolean lock) {
         AdminSettings settings = em.find(AdminSettings.class, 1L, lock ? LockModeType.PESSIMISTIC_WRITE : LockModeType.NONE);

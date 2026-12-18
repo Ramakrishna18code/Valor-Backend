@@ -2,6 +2,7 @@ package com.valor.workflow;
 
 import com.valor.assets.Lift;
 import com.valor.auth.TechnicianProfile;
+import com.valor.auth.User;
 import jakarta.persistence.LockModeType;
 import java.util.*;
 import org.springframework.data.domain.*;
@@ -46,6 +47,13 @@ interface AssignmentRepository extends JpaRepository<TechnicianAssignment, Long>
 interface AutoAssignTechnicianRepository extends Repository<TechnicianProfile, Long> {
     @Query("select t from TechnicianProfile t join fetch t.user where t.active = true and t.user.active = true and t.user.locked = false and t.availabilityStatus = 'AVAILABLE'")
     List<TechnicianProfile> availableTechnicians();
+    @Query("select t from TechnicianProfile t join fetch t.user where t.active = true and t.user.active = true and t.user.role = com.valor.auth.Role.TECHNICIAN")
+    List<TechnicianProfile> activeTechnicians();
+}
+
+interface AutoAssignmentActorRepository extends Repository<User, Long> {
+    @Query("select u from User u where u.active = true and u.locked = false and u.role in (com.valor.auth.Role.ADMIN, com.valor.auth.Role.SUPER_ADMIN) order by u.id asc")
+    List<User> activeAdminActors();
 }
 
 // No update/delete repository operations are exposed for immutable history.
