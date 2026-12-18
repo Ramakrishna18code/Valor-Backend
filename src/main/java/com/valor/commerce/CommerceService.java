@@ -102,13 +102,22 @@ class CommerceService {
         this.encoder = encoder; this.clock = clock;
     }
 
-    PageView<PaymentView> payments(Pageable page, Long serviceRequestId) {
+    PageView<PaymentView> payments(Pageable page, Long serviceRequestId) { return payments(page, serviceRequestId, null); }
+    PageView<PaymentView> payments(Pageable page, Long serviceRequestId, PaymentStatus status) {
         User actor = identities.actor();
         if (!isCustomer(actor) && !isAdmin(actor)) throw denied();
         if (serviceRequestId != null && serviceRequestId <= 0) throw new CommerceException(400, "Invalid service request ID");
-        Page<PaymentRecord> rows = isCustomer(actor)
-                ? serviceRequestId == null ? payments.findByCustomerId(customer(actor).getId(), page) : payments.findForCustomerServiceRequest(customer(actor).getId(), serviceRequestId, page)
-                : serviceRequestId == null ? payments.findAll(page) : payments.findForServiceRequest(serviceRequestId, page);
+        Page<PaymentRecord> rows;
+        if (isCustomer(actor)) {
+            Long customerId = customer(actor).getId();
+            rows = serviceRequestId == null
+                    ? (status == null ? payments.findByCustomerId(customerId, page) : payments.findByCustomerIdAndStatus(customerId, status, page))
+                    : (status == null ? payments.findForCustomerServiceRequest(customerId, serviceRequestId, page) : payments.findForCustomerServiceRequestAndStatus(customerId, serviceRequestId, status, page));
+        } else {
+            rows = serviceRequestId == null
+                    ? (status == null ? payments.findAll(page) : payments.findByStatus(status, page))
+                    : (status == null ? payments.findForServiceRequest(serviceRequestId, page) : payments.findForServiceRequestAndStatus(serviceRequestId, status, page));
+        }
         return page(rows.map(this::view));
     }
     PaymentView payment(Long id) { return view(authorized(payments.findById(id).orElseThrow(() -> missing("Payment")))); }
@@ -769,15 +778,22 @@ class CommerceService {
         }
         List<String> invoiceLines = new ArrayList<>(List.of(
                 "VALOR INVOICE",
-                "Invoice: " + invoice.getInvoiceNumber(),
+                "Invoice number: " + invoice.getInvoiceNumber(),
+                "",
                 "Customer: " + invoice.getCustomer().getFullName(),
+                "Customer profile: " + invoice.getCustomer().getId(),
                 "Description: " + invoice.getDescription(),
                 "Issued: " + invoice.getIssuedDate(),
                 "Due: " + (invoice.getDueDate() == null ? "Not provided" : invoice.getDueDate())));
+        if (invoice.getServiceRequest() != null) invoiceLines.add("Service request: " + invoice.getServiceRequest().getId());
+        if (invoice.getAmcContract() != null) invoiceLines.add("AMC contract: " + invoice.getAmcContract().getId());
+        invoiceLines.add("");
+        if (!invoice.getItems().isEmpty()) invoiceLines.add("ITEMS");
         invoice.getItems().forEach(item -> invoiceLines.add("Item: " + item.getDescription() + " | "
                 + item.getQuantity() + " x " + item.getUnitAmount() + " = " + item.getLineAmount() + " "
                 + invoice.getCurrency() + (item.getLineAmount().compareTo(item.getUnitAmount().multiply(BigDecimal.valueOf(item.getQuantity()))) < 0
                 ? " (AMC included)" : "")));
+        invoiceLines.add("");
         invoiceLines.add("Subtotal: " + invoice.getSubtotal() + " " + invoice.getCurrency());
         invoiceLines.add("Tax: " + invoice.getTaxAmount() + " " + invoice.getCurrency());
         if (!invoice.getItems().isEmpty()) invoiceLines.add("Tax treatment: Included in service prices");
@@ -1731,10 +1747,7 @@ class CommerceService {
         return type.equals("image/webp") && bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F' && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
     }
     static byte[] minimalPdf(String text) {
-        String safe = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").replace("\r", "").replace("\n", ") Tj T* (");
-        String stream = "BT /F1 11 Tf 50 760 Td (" + safe + ") Tj ET";
-        String pdf = "%PDF-1.4\n1 0 obj<<>>endobj\n2 0 obj<</Type/Catalog/Pages 3 0 R>>endobj\n3 0 obj<</Type/Pages/Count 1/Kids[4 0 R]>>endobj\n4 0 obj<</Type/Page/Parent 3 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 5 0 R>>>>/Contents 6 0 R>>endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n6 0 obj<</Length " + stream.length() + ">>stream\n" + stream + "\nendstream\nendobj\ntrailer<</Root 2 0 R>>\n%%EOF\n";
-        return pdf.getBytes(StandardCharsets.UTF_8);
+        return SimplePdf.create(text);
     }
     private <T> PageView<T> page(Page<T> p) { return new PageView<>(p.getContent(), p.getTotalElements(), p.getTotalPages(), p.getNumber(), p.getSize()); }
     private PaymentView view(PaymentRecord p) { return new PaymentView(p.getId(), p.getCustomer().getId(), id(p.getServiceRequest()), id(p.getAmcContract()), id(p.getInvoice()), p.getAmount(), p.getCurrency(), p.getPurpose(), p.getStatus(), p.getProviderReference(), p.getRazorpayOrderId(), p.getRazorpayPaymentId(), p.getRazorpayPaymentLinkId(), p.getGatewayStatus(), p.getGatewaySyncedAt(), p.getFailureReason(), p.getCreatedAt(), p.getUpdatedAt()); }

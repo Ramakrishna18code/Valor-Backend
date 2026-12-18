@@ -11,10 +11,16 @@ import org.springframework.data.repository.query.Param;
 
 interface PaymentRecordRepository extends JpaRepository<PaymentRecord, Long> {
     Page<PaymentRecord> findByCustomerId(Long customerId, Pageable pageable);
+    Page<PaymentRecord> findByStatus(PaymentStatus status, Pageable pageable);
+    Page<PaymentRecord> findByCustomerIdAndStatus(Long customerId, PaymentStatus status, Pageable pageable);
     @Query("select p from PaymentRecord p left join p.invoice i where p.serviceRequest.id=:serviceRequestId or i.serviceRequest.id=:serviceRequestId")
     Page<PaymentRecord> findForServiceRequest(@Param("serviceRequestId") Long serviceRequestId, Pageable pageable);
+    @Query("select p from PaymentRecord p left join p.invoice i where (p.serviceRequest.id=:serviceRequestId or i.serviceRequest.id=:serviceRequestId) and p.status=:status")
+    Page<PaymentRecord> findForServiceRequestAndStatus(@Param("serviceRequestId") Long serviceRequestId, @Param("status") PaymentStatus status, Pageable pageable);
     @Query("select p from PaymentRecord p left join p.invoice i where p.customer.id=:customerId and (p.serviceRequest.id=:serviceRequestId or i.serviceRequest.id=:serviceRequestId)")
     Page<PaymentRecord> findForCustomerServiceRequest(@Param("customerId") Long customerId, @Param("serviceRequestId") Long serviceRequestId, Pageable pageable);
+    @Query("select p from PaymentRecord p left join p.invoice i where p.customer.id=:customerId and (p.serviceRequest.id=:serviceRequestId or i.serviceRequest.id=:serviceRequestId) and p.status=:status")
+    Page<PaymentRecord> findForCustomerServiceRequestAndStatus(@Param("customerId") Long customerId, @Param("serviceRequestId") Long serviceRequestId, @Param("status") PaymentStatus status, Pageable pageable);
     Optional<PaymentRecord> findFirstByCustomerIdAndPurposeAndStatusInOrderByCreatedAtDesc(Long customerId, PaymentPurpose purpose, Collection<PaymentStatus> statuses);
     List<PaymentRecord> findByIdGreaterThanOrderByIdAsc(Long id, Pageable pageable);
     Optional<PaymentRecord> findByInvoiceIdAndStatusIn(Long invoiceId, Collection<PaymentStatus> statuses);

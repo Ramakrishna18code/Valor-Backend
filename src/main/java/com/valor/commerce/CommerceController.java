@@ -19,7 +19,8 @@ class CommerceController {
 
     @GetMapping("/payments")
     ApiResponse<PageView<PaymentView>> payments(@PageableDefault(size = 20) Pageable page,
-            @RequestParam(required = false) Long serviceRequestId) { return ok(service.payments(page, serviceRequestId)); }
+            @RequestParam(required = false) Long serviceRequestId,
+            @RequestParam(required = false) PaymentStatus status) { return ok(service.payments(page, serviceRequestId, status)); }
     @GetMapping("/wallet")
     ApiResponse<WalletView> wallet() { return ok(service.wallet()); }
     @GetMapping("/wallet/transactions")

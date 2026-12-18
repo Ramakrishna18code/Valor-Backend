@@ -66,11 +66,17 @@ class FinanceWorkflowIntegrationTest {
         long invoice=paidInvoice();
         long invoiceOnly=a.insert("INSERT INTO payment_records(customer_id,invoice_id,created_by_user_id,amount,currency,purpose,status,created_at,updated_at) VALUES(?,?,?,200,'INR','INVOICE','SUCCEEDED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,invoice,admin.getId());
         long unrelated=a.insert("INSERT INTO payment_records(customer_id,created_by_user_id,amount,currency,purpose,status,created_at,updated_at) VALUES(?,?,50,'INR','WALLET_TOP_UP','SUCCEEDED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,admin.getId());
+        long failed=a.insert("INSERT INTO payment_records(customer_id,created_by_user_id,amount,currency,purpose,status,failure_reason,created_at,updated_at) VALUES(?,?,75,'INR','WALLET_TOP_UP','FAILED','Gateway declined',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",customerProfile,admin.getId());
         var scoped=commerce.payments(PageRequest.of(0,10),job);
         assertEquals(2,scoped.totalElements());
         assertTrue(scoped.items().stream().anyMatch(row->row.id()==invoiceOnly));
         assertTrue(scoped.items().stream().noneMatch(row->row.id()==unrelated));
-        assertEquals(3,commerce.payments(PageRequest.of(0,10),null).totalElements());
+        assertEquals(4,commerce.payments(PageRequest.of(0,10),null).totalElements());
+        var failures=commerce.payments(PageRequest.of(0,10),null,PaymentStatus.FAILED);
+        assertEquals(1,failures.totalElements());
+        assertEquals(failed,failures.items().get(0).id());
+        assertEquals("Gateway declined",failures.items().get(0).failureReason());
+        assertEquals(0,commerce.payments(PageRequest.of(0,10),job,PaymentStatus.FAILED).totalElements());
     }
     private long readyCommission(long invoice){var existing=a.rows("SELECT * FROM commission_rule_versions WHERE service_type='BREAKDOWN' AND status='APPROVED' AND basis_type='NET_LABOUR_PERCENT' AND percentage_rate=10 AND effective_from<=CURRENT_DATE AND (effective_until IS NULL OR effective_until>=CURRENT_DATE)");var rule=existing.isEmpty()?finance.rule(new TechnicianFinanceService.Rule("BREAKDOWN","NET_LABOUR_PERCENT",amount("10"),null,LocalDate.now().minusDays(1),null)):existing.get(0);if(existing.isEmpty())finance.approveRule(id(rule));finance.basis(new TechnicianFinanceService.Basis(invoice,amount("800.00"),"Approved labour excludes parts and tax"));var c=finance.accrue(new TechnicianFinanceService.Accrue(tech,job,invoice,id(rule),"repair-1",amount("800.00"),"Completion and payment verified"));finance.decideCommission(id(c),new TechnicianFinanceService.Decision(true,"Checked completion evidence"));return id(c);}
 

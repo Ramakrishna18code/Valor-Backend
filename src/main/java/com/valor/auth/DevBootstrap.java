@@ -42,9 +42,9 @@ class DevBootstrap {
   void seedSampleData(User admin, String password) {
     if (password == null || password.isBlank()) throw new IllegalStateException("Development sample seed requires an operator-supplied password");
     TechnicianProfile[] technicians = new TechnicianProfile[] {
-        technician("technician1@valor-demo.test","VAL-T001","North Bengaluru","Traction lifts","AVAILABLE",password),
-        technician("technician2@valor-demo.test","VAL-T002","South Bengaluru","Hydraulic lifts","AVAILABLE",password),
-        technician("technician3@valor-demo.test","VAL-T003","East Bengaluru","Door systems","BUSY",password)
+        technician("technician1@valor-demo.test","VAL-DEMO-T001","North Bengaluru","Traction lifts","AVAILABLE",password),
+        technician("technician2@valor-demo.test","VAL-DEMO-T002","South Bengaluru","Hydraulic lifts","AVAILABLE",password),
+        technician("technician3@valor-demo.test","VAL-DEMO-T003","East Bengaluru","Door systems","BUSY",password)
     };
     seedTechnicianLocations(technicians);
     CustomerProfile[] customers = new CustomerProfile[] {
