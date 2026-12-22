@@ -1,11 +1,15 @@
 package com.valor.communication;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.InternetAddress;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -17,6 +21,10 @@ import io.mailtrap.factory.MailtrapClientFactory;
 import io.mailtrap.model.request.emails.Address;
 import io.mailtrap.model.request.emails.MailtrapMail;
 import java.util.List;
+import java.util.Map;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 @ConfigurationProperties(prefix = "email")
 record EmailProperties(String provider, String host, Integer port, String username, String password,
@@ -40,7 +48,8 @@ record SmsProperties(String provider, String msg91AuthKey, String msg91TemplateI
 }
 
 @ConfigurationProperties(prefix = "whatsapp")
-record WhatsAppProperties(String provider, String apiKey, String templateId, String namespace, String sender, boolean enabled) {
+record WhatsAppProperties(String provider, String apiKey, String templateId, String namespace, String sender, boolean enabled,
+        String phoneNumberId, String graphApiVersion, String allowedRecipients) {
     WhatsAppProperties { provider = provider == null || provider.isBlank() ? "mock" : provider.trim(); }
 }
 
@@ -169,8 +178,84 @@ class MailtrapEmailProvider implements EmailProvider {
 @Component class MockSmsProvider implements SmsProvider {
     public ProviderResult send(ProviderRequest request) { return request.body().contains("FORCE_PROVIDER_FAILURE") ? ProviderResult.fail("MOCK_SMS", "provider failed token=hidden") : ProviderResult.ok("MOCK_SMS"); }
 }
-@Component class MockWhatsAppProvider implements WhatsAppProvider {
+@Component
+@ConditionalOnProperty(name = "whatsapp.provider", havingValue = "mock", matchIfMissing = true)
+class MockWhatsAppProvider implements WhatsAppProvider {
     public ProviderResult send(ProviderRequest request) { return request.body().contains("FORCE_PROVIDER_FAILURE") ? ProviderResult.fail("MOCK_WHATSAPP", "provider failed token=hidden") : ProviderResult.ok("MOCK_WHATSAPP"); }
+}
+
+@Component
+@ConditionalOnProperty(name = "whatsapp.provider", havingValue = "meta")
+class MetaWhatsAppProvider implements WhatsAppProvider {
+    private static final String PROVIDER = "META_WHATSAPP";
+    private final WhatsAppProperties properties;
+    private final RestClient rest;
+    private final ObjectMapper mapper;
+
+    @Autowired
+    MetaWhatsAppProvider(WhatsAppProperties properties, RestClient.Builder builder, ObjectMapper mapper) {
+        this(properties, builder.baseUrl("https://graph.facebook.com").build(), mapper);
+    }
+
+    MetaWhatsAppProvider(WhatsAppProperties properties, RestClient rest, ObjectMapper mapper) {
+        this.properties = properties;
+        this.rest = rest;
+        this.mapper = mapper;
+    }
+
+    @Override
+    public ProviderResult send(ProviderRequest request) {
+        if (!properties.enabled()) return ProviderResult.fail(PROVIDER, "Meta WhatsApp delivery disabled");
+        if (blank(properties.apiKey()) || blank(properties.phoneNumberId()) || blank(properties.graphApiVersion())
+                || blank(properties.allowedRecipients())) {
+            return ProviderResult.fail(PROVIDER, "Meta WhatsApp configuration missing");
+        }
+        if (!properties.graphApiVersion().matches("v\\d+\\.\\d+") || !properties.phoneNumberId().matches("\\d+")) {
+            return ProviderResult.fail(PROVIDER, "Meta WhatsApp configuration invalid");
+        }
+        String recipient = digits(request.recipient());
+        if (recipient.length() < 7 || recipient.length() > 15) {
+            return ProviderResult.fail(PROVIDER, "WhatsApp recipient number is invalid");
+        }
+        boolean allowlisted = List.of(properties.allowedRecipients().split(",")).stream()
+                .map(MetaWhatsAppProvider::digits).anyMatch(recipient::equals);
+        if (!allowlisted) return ProviderResult.fail(PROVIDER, "WhatsApp recipient is not on the demo allowlist");
+        if (request.textBody() == null || request.textBody().isBlank()) {
+            return ProviderResult.fail(PROVIDER, "WhatsApp message content is empty");
+        }
+
+        try {
+            String responseBody = rest.post()
+                    .uri("/{apiVersion}/{phoneNumberId}/messages", properties.graphApiVersion(), properties.phoneNumberId())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.apiKey().trim())
+                    .body(Map.of(
+                            "messaging_product", "whatsapp",
+                            "recipient_type", "individual",
+                            "to", recipient,
+                            "type", "text",
+                            "text", Map.of("preview_url", false, "body", request.textBody())))
+                    .retrieve()
+                    .body(String.class);
+            JsonNode response = mapper.readTree(responseBody);
+            String messageId = response == null ? null : response.path("messages").path(0).path("id").asText(null);
+            return blank(messageId) ? ProviderResult.fail(PROVIDER, "Meta WhatsApp response did not include a message ID")
+                    : new ProviderResult(true, PROVIDER, messageId, null);
+        } catch (JsonProcessingException ex) {
+            return ProviderResult.fail(PROVIDER, "Meta WhatsApp response was invalid");
+        } catch (RestClientResponseException ex) {
+            return ProviderResult.fail(PROVIDER, "Meta WhatsApp request failed (HTTP " + ex.getStatusCode().value() + ")");
+        } catch (RestClientException ex) {
+            return ProviderResult.fail(PROVIDER, "Meta WhatsApp request failed");
+        }
+    }
+
+    private static String digits(String value) {
+        return value == null ? "" : value.replaceAll("\\D", "");
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
 }
 
 class Msg91WhatsAppProvider implements WhatsAppProvider {

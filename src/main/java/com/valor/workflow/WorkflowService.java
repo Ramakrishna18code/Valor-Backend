@@ -69,7 +69,18 @@ public class WorkflowService {
         return new PageView<>(rows.getContent().stream().map(r->view(r,actor)).toList(),page,size,rows.getTotalElements(),rows.getTotalPages());
     }
 
-    public Detail create(CreateRequest input) {
+    public Detail create(CreateRequest input) { return create(input, null); }
+
+    public Detail createUnregistered(UnregisteredCreateRequest intake) {
+        if (identities.actor().getRole() != Role.CUSTOMER) throw denied();
+        if (intake.serviceType() == WorkflowServiceType.INSTALLATION)
+            throw new WorkflowException(400, "Use the installation request for a new lift");
+        return create(new CreateRequest(null, null, intake.title(), intake.description(), intake.issueCategory(),
+                intake.priority(), intake.serviceType(), intake.customerRemarks(), intake.preferredVisitDate(),
+                intake.preferredTimeSlot(), null, null, intake.submissionKey()), intake);
+    }
+
+    private Detail create(CreateRequest input, UnregisteredCreateRequest intake) {
         User actor = identities.actor();
         CustomerProfile owner;
         if (actor.getRole() == Role.CUSTOMER) {
@@ -87,7 +98,7 @@ public class WorkflowService {
             owner = identities.activeCustomer(input.customerProfileId());
         }
         com.valor.assets.Lift lift = null;
-        if (input.serviceType() != WorkflowServiceType.INSTALLATION) {
+        if (input.serviceType() != WorkflowServiceType.INSTALLATION && intake == null) {
             if (input.liftId() == null) throw new WorkflowException(400, "Please select a lift.");
             lift = lifts.forIntake(input.liftId()).orElseThrow(() -> missing());
             if (!lift.getBuilding().getCustomer().getId().equals(owner.getId())) throw denied();
@@ -109,6 +120,12 @@ public class WorkflowService {
         request.setTitle(input.title()); request.setDescription(description); request.setIssueCategory(input.issueCategory());
         request.setPriority(input.priority() == null ? RequestPriority.MEDIUM : input.priority());
         request.setServiceType(input.serviceType()); request.setCustomerRemarks(input.customerRemarks());
+        if (intake != null) {
+            request.setRecipientName(intake.recipientName().trim());
+            request.setRecipientPhone(intake.recipientPhone());
+            request.setUnregisteredSiteAddress(intake.siteAddress().trim());
+            if (input.serviceType() == WorkflowServiceType.EMERGENCY) request.setPriority(RequestPriority.HIGH);
+        }
         request.setPreferredVisitDate(input.preferredVisitDate()); request.setPreferredTimeSlot(input.preferredTimeSlot());
         request.setInternalAdminNotes(input.internalAdminNotes()); request.setEstimatedCompletionMinutes(input.estimatedCompletionMinutes());
         request.setSubmissionKey(actor.getRole() == Role.CUSTOMER ? input.submissionKey() : null);
@@ -121,6 +138,20 @@ public class WorkflowService {
                 null, requestSummary(request, null), "SUCCESS");
         emails.serviceRequestCreated(owner.getUser().getId(), owner.getFullName(), request.getId(), request.getServiceId(), request.getTitle(), request.getStatus().name());
         realtime.publish("SERVICE_REQUEST_CREATED", "SERVICE_REQUEST", request.getId(), request.getStatus().name(), Set.of(owner.getUser().getId()));
+        return detail(request, actor);
+    }
+
+    public Detail linkUnregisteredLift(Long id, LinkLiftRequest input) {
+        User actor = identities.actor(); admin(actor);
+        ServiceRequest request = locked(id);
+        if (request.getStatus() != RequestStatus.PENDING || request.getLift() != null || request.getUnregisteredSiteAddress() == null)
+            throw new WorkflowException(409, "Only pending unregistered requests can be linked");
+        var lift = lifts.forIntake(input.liftId()).orElseThrow(WorkflowService::missing);
+        if (!lift.getBuilding().getCustomer().getId().equals(request.getCustomer().getId())) throw denied();
+        if (!lift.isActive() || !lift.getBuilding().isActive()) throw new WorkflowException(409, "Asset is inactive");
+        request.setLift(lift); requests.flush();
+        if (amcCoverage != null) amcCoverage.capture(request.getId(), "VISIT", request.getPreferredVisitDate());
+        audit.record("SERVICE_REQUEST_LINK_LIFT", "SERVICE_REQUEST", id, "Linked intake to lift " + lift.getId());
         return detail(request, actor);
     }
 
@@ -164,6 +195,8 @@ public class WorkflowService {
     public Detail assign(Long id, AssignRequest input) {
         User actor = identities.actor(); admin(actor);
         ServiceRequest request = locked(id); nonterminal(request);
+        if (request.getLift() == null && request.getServiceType() != WorkflowServiceType.INSTALLATION)
+            throw new WorkflowException(409, "Link a registered lift before assigning this request");
         TechnicianReassignmentRequest pendingReassignment = reassignmentRequests == null ? null
                 : reassignmentRequests.findByServiceRequestIdAndStatus(request.getId(), ReassignmentStatus.PENDING)
                         .map(row -> reassignmentRequests.lockById(row.getId()).orElse(row)).orElse(null);
@@ -215,6 +248,10 @@ public class WorkflowService {
         int assigned = 0;
         List<AutoAssignSkipped> skipped = new ArrayList<>();
         for (ServiceRequest request : pending) {
+            if (request.getLift() == null && request.getServiceType() != WorkflowServiceType.INSTALLATION) {
+                skipped.add(new AutoAssignSkipped(request.getId(), "Link a registered lift before assigning this request."));
+                continue;
+            }
             if (assignments.active(request.getId()).isPresent()) {
                 skipped.add(new AutoAssignSkipped(request.getId(), "Already has an active technician assignment."));
                 continue;
@@ -537,7 +574,8 @@ public class WorkflowService {
                 building == null ? r.getCustomer().getAddress() : java.util.stream.Stream.of(building.getAddress(), building.getCity(), building.getState(), building.getPincode()).filter(v -> v != null && !v.isBlank()).distinct().collect(java.util.stream.Collectors.joining(", ")), lift == null ? null : lift.getName(), lift == null ? null : lift.getLiftNumber(),
                 technicianName, building == null ? null : building.getLatitude(), building == null ? null : building.getLongitude(),
                 r.getStartLatitude(), r.getStartLongitude(), r.getStartedAt(), r.getArrivalEstimateMinutes(), r.getArrivalEstimatedAt(),
-                classification == null ? "UNKNOWN" : classification.amcCategory(), classification == null ? "UNCONFIRMED" : classification.visitCoverage());
+                classification == null ? "UNKNOWN" : classification.amcCategory(), classification == null ? "UNCONFIRMED" : classification.visitCoverage(),
+                r.getRecipientName(), r.getRecipientPhone(), r.getUnregisteredSiteAddress());
     }
     private Detail detail(ServiceRequest request, User actor) {
         var assignment = assignments.active(request.getId()).map(a -> new AssignmentView(a.getId(), request.getId(),

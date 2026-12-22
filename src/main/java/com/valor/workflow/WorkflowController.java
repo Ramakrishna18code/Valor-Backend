@@ -18,6 +18,10 @@ class WorkflowController {
     @Operation(operationId="serviceRequestCreate")
     @PostMapping("/service-requests")
     ApiResponse<Detail> create(@Valid @RequestBody CreateRequest input) { return ok(service.create(input)); }
+    @PostMapping("/service-requests/unregistered")
+    ApiResponse<Detail> createUnregistered(@Valid @RequestBody UnregisteredCreateRequest input) { return ok(service.createUnregistered(input)); }
+    @PutMapping("/admin/service-requests/{id}/lift")
+    ApiResponse<Detail> linkLift(@PathVariable Long id, @Valid @RequestBody LinkLiftRequest input) { return ok(service.linkUnregisteredLift(id, input)); }
     @Operation(operationId="serviceRequestRead")
     @GetMapping("/service-requests/{id}")
     ApiResponse<Detail> read(@PathVariable Long id) { return ok(service.read(id, false)); }

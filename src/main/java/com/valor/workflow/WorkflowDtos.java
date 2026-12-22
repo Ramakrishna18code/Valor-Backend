@@ -21,6 +21,16 @@ public final class WorkflowDtos {
             @Size(max = 2000) String customerRemarks, LocalDate preferredVisitDate,
             @Size(max = 80) String preferredTimeSlot, @Schema(description="Admin-only input. CUSTOMER submissions are rejected.") @Size(max = 2000) String internalAdminNotes,
             @PositiveOrZero Integer estimatedCompletionMinutes, @Size(min = 8, max = 80) String submissionKey) implements StrictWrite {}
+    public record UnregisteredCreateRequest(
+            @NotBlank @Size(max=160) String recipientName,
+            @NotBlank @Pattern(regexp="^[6-9][0-9]{9}$") String recipientPhone,
+            @NotBlank @Size(max=500) String siteAddress,
+            @NotBlank @Size(max=200) String title, @NotBlank @Size(max=2000) String description,
+            @NotNull WorkflowServiceType serviceType, @Size(max=500) String issueCategory,
+            RequestPriority priority, @Size(max=2000) String customerRemarks,
+            LocalDate preferredVisitDate, @Size(max=80) String preferredTimeSlot,
+            @Size(min=8,max=80) String submissionKey) implements StrictWrite {}
+    public record LinkLiftRequest(@NotNull @Positive Long liftId) implements StrictWrite {}
     public record AssignRequest(@NotNull @Positive Long technicianProfileId, @Size(max = 2000) String notes) implements StrictWrite {}
     public record PriorityUpdate(@NotNull RequestPriority priority) implements StrictWrite {}
     public record StatusRequest(@NotNull RequestStatus toStatus, @Size(max = 2000) String notes,
@@ -39,7 +49,8 @@ public final class WorkflowDtos {
             java.math.BigDecimal buildingLatitude, java.math.BigDecimal buildingLongitude,
             java.math.BigDecimal startLatitude, java.math.BigDecimal startLongitude, LocalDateTime startedAt,
             Integer arrivalEstimateMinutes, LocalDateTime arrivalEstimatedAt,
-            String amcCategory, String visitCoverage) {}
+            String amcCategory, String visitCoverage, String recipientName, String recipientPhone,
+            String unregisteredSiteAddress) {}
     public record AssignmentView(Long id, Long serviceRequestId, Long technicianProfileId, AssignmentStatus status,
             Long assignedByUserId, LocalDateTime assignedAt, LocalDateTime acceptedAt, LocalDateTime releasedAt,
             String notes, String technicianName) {}

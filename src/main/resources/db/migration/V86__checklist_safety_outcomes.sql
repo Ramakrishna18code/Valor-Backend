@@ -1,0 +1,11 @@
+ALTER TABLE checklist_items ADD COLUMN critical boolean NOT NULL DEFAULT false;
+ALTER TABLE job_checklist_items ADD COLUMN critical boolean NOT NULL DEFAULT false;
+ALTER TABLE checklist_responses ADD COLUMN outcome varchar(20);
+ALTER TABLE checklist_responses ADD COLUMN evidence_attachment_id bigint;
+ALTER TABLE job_checklists ADD COLUMN critical_failure_at datetime(6);
+ALTER TABLE job_checklists ADD COLUMN critical_failure_cleared_at datetime(6);
+ALTER TABLE job_checklists ADD COLUMN critical_failure_clear_reason varchar(1000);
+ALTER TABLE job_checklists DROP CONSTRAINT chk_job_checklist_status;
+ALTER TABLE job_checklists ADD CONSTRAINT chk_job_checklist_status CHECK (status IN ('IN_PROGRESS','ESCALATED','COMPLETED'));
+ALTER TABLE checklist_responses ADD CONSTRAINT chk_checklist_response_outcome CHECK (outcome IS NULL OR outcome IN ('PASS','FAIL','NOT_APPLICABLE'));
+ALTER TABLE checklist_responses ADD CONSTRAINT fk_checklist_response_evidence FOREIGN KEY (evidence_attachment_id) REFERENCES service_request_attachments(id);

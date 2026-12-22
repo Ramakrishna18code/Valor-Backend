@@ -72,7 +72,7 @@ class AuthConfig {
                         .requestMatchers("/ws/**").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**",
                                 "/api/v1/health", "/api/v1/health/", "/error").permitAll()
-                        .requestMatchers("/api/v1/webhooks/razorpay").permitAll()
+                        .requestMatchers("/api/v1/webhooks/razorpay", "/api/v1/webhooks/whatsapp").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/register/email/start",
@@ -102,7 +102,7 @@ class AuthConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/permissions", "/api/v1/admin/roles", "/api/v1/admin/roles/**").hasAuthority("PERM_ROLE_READ")
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/admin/roles/*/permissions").hasAuthority("PERM_ROLE_WRITE")
                         .requestMatchers("/api/v1/admin/audit-logs", "/api/v1/admin/audit-logs/**").hasAuthority("PERM_AUDIT_READ")
-                        .requestMatchers("/api/v1/admin/communications", "/api/v1/admin/communications/**").hasAnyRole("ADMIN","SUPER_ADMIN")
+                        .requestMatchers("/api/v1/admin/communications", "/api/v1/admin/communications/**", "/api/v1/admin/whatsapp-booking/**").hasAnyRole("ADMIN","SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/website-enquiries", "/api/v1/admin/website-enquiries/**").hasAnyRole("ADMIN","SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/part-categories", "/api/v1/admin/part-categories/**", "/api/v1/admin/parts", "/api/v1/admin/parts/**", "/api/v1/admin/part-requests", "/api/v1/admin/part-requests/**").hasAnyRole("ADMIN","SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/customers", "/api/v1/admin/customers/**").hasAnyRole("ADMIN","SUPER_ADMIN")
@@ -121,6 +121,7 @@ class AuthConfig {
                         .requestMatchers("/api/v1/admin/amc-contracts/*/entitlements", "/api/v1/admin/service-requests/*/coverage-decisions", "/api/v1/admin/service-requests/*/assess-coverage", "/api/v1/admin/service-requests/*/coverage-plan").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/quotations/**", "/api/v1/admin/service-requests/*/quotation-drafts").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/admin/service-requests/*/priority").hasAnyRole("ADMIN", "SUPER_ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/admin/service-requests/*/lift").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/service-bills").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/payments/*/status", "/api/v1/invoices/*/status",

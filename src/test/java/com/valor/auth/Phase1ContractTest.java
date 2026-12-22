@@ -133,7 +133,7 @@ class Phase1ContractTest {
         Set<String> ids=new HashSet<>();doc.get("paths").fields().forEachRemaining(e->{if(e.getKey().startsWith("/api/v1"))e.getValue().forEach(op->{
             String operationId=op.get("operationId").asText();assertTrue(ids.add(operationId));for(String code:List.of("400","401","403","404","409"))assertTrue(op.get("responses").get(code).toString().contains("ApiErrorResponse"));
             if(operationId.toLowerCase(Locale.ROOT).contains("download") || operationId.endsWith("Pdf") || operationId.endsWith("Csv"))return;
-            if(operationId.equals("item"))return;
+            if(operationId.equals("item") || e.getKey().equals("/api/v1/webhooks/whatsapp"))return;
             JsonNode success=op.get("responses").get("200");if(success==null)success=op.get("responses").get("201");assertNotNull(success,operationId);
             JsonNode envelope=resolve(doc,success.get("content").elements().next().get("schema"));
             JsonNode data=resolve(doc,envelope.at("/properties/data"));

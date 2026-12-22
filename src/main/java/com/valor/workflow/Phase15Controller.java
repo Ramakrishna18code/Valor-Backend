@@ -30,6 +30,7 @@ class Phase15Controller {
     @DeleteMapping("/admin/checklist-templates/{id}/items/{itemId}") ApiResponse<Void> deleteItem(@PathVariable Long id, @PathVariable Long itemId) { checklists.deleteItem(id, itemId); return ok(null); }
     @GetMapping("/admin/checklists") ApiResponse<WorkflowDtos.PageView<AdminChecklistSummary>> adminChecklists(@RequestParam(required=false) Long serviceRequestId, @RequestParam(required=false) JobChecklistStatus status, @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) { return ok(checklists.adminList(serviceRequestId, status, page, size)); }
     @GetMapping("/admin/checklists/{serviceRequestId}") ApiResponse<JobChecklistView> adminChecklist(@PathVariable Long serviceRequestId) { return ok(checklists.adminDetail(serviceRequestId)); }
+    @PostMapping("/admin/checklists/{serviceRequestId}/critical-failure/clear") ApiResponse<JobChecklistView> clearCriticalFailure(@PathVariable Long serviceRequestId, @Valid @RequestBody CriticalFailureClear input) { return ok(checklists.clearCriticalFailure(serviceRequestId, input.reason())); }
 
     @GetMapping("/technician/me/jobs/{id}/checklist") ApiResponse<JobChecklistView> jobChecklist(@PathVariable Long id) { return ok(checklists.technicianChecklist(id)); }
     @PutMapping("/technician/me/jobs/{id}/checklist/responses") ApiResponse<JobChecklistView> saveChecklist(@PathVariable Long id, @Valid @RequestBody ResponseBatch input) { return ok(checklists.saveResponses(id, input)); }

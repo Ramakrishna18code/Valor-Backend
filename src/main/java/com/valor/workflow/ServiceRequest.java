@@ -61,4 +61,7 @@ public class ServiceRequest extends AssetRecord {
     @Column(name = "arrival_estimate_minutes") private Integer arrivalEstimateMinutes;
     @Column(name = "arrival_estimated_at") private LocalDateTime arrivalEstimatedAt;
     @Column(name = "submission_key", length = 80) private String submissionKey;
+    @Column(name = "recipient_name", length = 160) private String recipientName;
+    @Column(name = "recipient_phone", length = 10) private String recipientPhone;
+    @Column(name = "unregistered_site_address", length = 500) private String unregisteredSiteAddress;
 }

@@ -10,7 +10,8 @@ import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 
 enum ChecklistInputType { CHECKBOX, TEXT, NUMBER, PHOTO_NOTE }
-enum JobChecklistStatus { IN_PROGRESS, COMPLETED }
+enum JobChecklistStatus { IN_PROGRESS, ESCALATED, COMPLETED }
+enum ChecklistOutcome { PASS, FAIL, NOT_APPLICABLE }
 enum ChecklistSnapshotQuality { VERIFIED, RECONSTRUCTED }
 
 @Entity
@@ -46,6 +47,7 @@ class ChecklistItem {
     @Column(length = 1000) String description;
     @Column(nullable = false) boolean required = true;
     @Column(name = "sort_order", nullable = false) int sortOrder;
+    @Column(name = "critical", nullable = false) boolean critical;
     @Enumerated(EnumType.STRING) @Column(name = "input_type", nullable = false, length = 30) ChecklistInputType inputType = ChecklistInputType.CHECKBOX;
     @Column(name = "created_at", nullable = false) LocalDateTime createdAt;
     @Column(name = "updated_at", nullable = false) LocalDateTime updatedAt;
@@ -62,6 +64,9 @@ class JobChecklist {
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "template_id") ChecklistTemplate template;
     @Column(name = "template_version", nullable = false) int templateVersion;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 30) JobChecklistStatus status = JobChecklistStatus.IN_PROGRESS;
+    @Column(name = "critical_failure_at") LocalDateTime criticalFailureAt;
+    @Column(name = "critical_failure_cleared_at") LocalDateTime criticalFailureClearedAt;
+    @Column(name = "critical_failure_clear_reason", length = 1000) String criticalFailureClearReason;
     @Column(name = "created_at", nullable = false) LocalDateTime createdAt;
     @Column(name = "updated_at", nullable = false) LocalDateTime updatedAt;
     @PrePersist void create() { createdAt = LocalDateTime.now(); updatedAt = createdAt; }
@@ -80,6 +85,7 @@ class JobChecklistItem {
     @Column(length = 1000) String description;
     @Column(nullable = false) boolean required = true;
     @Column(name = "sort_order", nullable = false) int sortOrder;
+    @Column(name = "critical", nullable = false) boolean critical;
     @Enumerated(EnumType.STRING)
     @Column(name = "input_type", nullable = false, length = 30)
     ChecklistInputType inputType = ChecklistInputType.CHECKBOX;
@@ -100,7 +106,27 @@ class ChecklistResponse {
     @Column(name = "job_checklist_item_id") Long jobChecklistItemId;
     Boolean checked;
     @Column(name = "value_text", length = 2000) String valueText;
+    @Enumerated(EnumType.STRING) @Column(name = "outcome", length = 20) ChecklistOutcome outcome;
+    @Column(name = "evidence_attachment_id") Long evidenceAttachmentId;
     @Column(name = "responded_at", nullable = false) LocalDateTime respondedAt;
+}
+
+@Entity
+@Table(name = "checklist_response_events")
+class ChecklistResponseEvent {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) Long id;
+    @Column(name = "job_checklist_id", nullable = false) Long jobChecklistId;
+    @Column(name = "item_id", nullable = false) Long itemId;
+    @Column(name = "technician_profile_id", nullable = false) Long technicianProfileId;
+    @Enumerated(EnumType.STRING) @Column(name = "outcome", length = 20) ChecklistOutcome outcome;
+    Boolean checked;
+    @Column(name = "value_text", length = 2000) String valueText;
+    @Column(name = "evidence_attachment_id") Long evidenceAttachmentId;
+    @Column(name = "responded_at", nullable = false) LocalDateTime respondedAt;
+}
+
+interface ChecklistResponseEventRepository extends JpaRepository<ChecklistResponseEvent, Long> {
+    List<ChecklistResponseEvent> findByJobChecklistIdOrderByIdAsc(Long jobChecklistId);
 }
 
 interface ChecklistTemplateRepository extends JpaRepository<ChecklistTemplate, Long> {

@@ -1,0 +1,63 @@
+{
+  "info": {
+    "name": "Valor WhatsApp booking demo",
+    "description": "Run requests individually in order. The actual booking conversation is sent from the registered test WhatsApp phone. Keep this collection and populated environment private.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 - Meta test template delivery",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{metaAccessToken}}" }],
+        "url": "https://graph.facebook.com/{{metaGraphVersion}}/{{metaPhoneNumberId}}/messages",
+        "description": "Proves that the Meta test business number can send to the registered test recipient. This does not test the Valor bot.",
+        "body": { "mode": "raw", "raw": "{\"messaging_product\":\"whatsapp\",\"to\":\"{{testRecipient}}\",\"type\":\"template\",\"template\":{\"name\":\"hello_world\",\"language\":{\"code\":\"en_US\"}}}", "options": { "raw": { "language": "json" } } }
+      },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('Meta accepted the test message', () => {", "  pm.response.to.have.status(200);", "  const data = pm.response.json();", "  pm.expect(data.messages?.[0]?.id).to.be.a('string').and.not.empty;", "});"] } }]
+    },
+    {
+      "name": "02 - Verify Valor webhook challenge",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token={{webhookVerifyToken}}&hub.challenge=valor-postman-check",
+        "description": "Checks the same verification challenge Meta sends while configuring the webhook. The deployed callback must be publicly reachable over HTTPS for Meta."
+      },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('Valor echoes the verified challenge', () => {", "  pm.response.to.have.status(200);", "  pm.expect(pm.response.text()).to.eql('valor-postman-check');", "});"] } }]
+    },
+    {
+      "name": "03 - Admin login",
+      "event": [
+        { "listen": "prerequest", "script": { "exec": ["const email = pm.environment.get('adminEmail');", "const password = pm.environment.get('adminPassword');", "if (!email || !password) throw new Error('Set adminEmail and adminPassword in local environment values.');", "pm.variables.set('adminLoginBody', JSON.stringify({ email, password }));"] } },
+        { "listen": "test", "script": { "exec": ["pm.test('Admin session is ready', () => {", "  pm.response.to.have.status(200);", "  const data = pm.response.json().data;", "  pm.expect(data.role).to.be.oneOf(['ADMIN', 'SUPER_ADMIN']);", "  pm.expect(data.accessToken).to.be.a('string').and.not.empty;", "  pm.environment.set('adminAccessToken', data.accessToken);", "});"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/auth/login/admin",
+        "body": { "mode": "raw", "raw": "{{adminLoginBody}}", "options": { "raw": { "language": "json" } } }
+      }
+    },
+    {
+      "name": "04 - Send opted-in booking invitation",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+        "url": "{{baseUrl}}/api/v1/admin/whatsapp-booking/invitations",
+        "description": "Run only after confirming the recipient opted in and the approved Valor booking template is configured. The same phone cannot be invited again within 24 hours.",
+        "body": { "mode": "raw", "raw": "{\"phone\":\"{{testRecipient}}\",\"optInConfirmed\":true}", "options": { "raw": { "language": "json" } } }
+      },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('Valor submitted the invitation to Meta', () => {", "  pm.response.to.have.status(200);", "  const data = pm.response.json().data;", "  pm.expect(data.providerMessageId).to.be.a('string').and.not.empty;", "});"] } }]
+    },
+    {
+      "name": "05 - Confirm enquiry after WhatsApp chat",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminAccessToken}}" }],
+        "url": "{{baseUrl}}/api/v1/admin/website-enquiries?page=0&size=100",
+        "description": "After replying BOOK, name, building, service number, issue, YES from the test phone, verify the new SERVICE enquiry appears. If the list exceeds 100 rows, page through results or use the admin portal."
+      },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('This WhatsApp service enquiry is visible to admin', () => {", "  pm.response.to.have.status(200);", "  const data = pm.response.json().data;", "  const phone = (pm.environment.get('testRecipient') || '').replace(/\\D/g, '');", "  const marker = pm.environment.get('testIssueMarker') || '';", "  pm.expect(phone).to.not.be.empty;", "  pm.expect(marker).to.not.be.empty;", "  const matches = data.items.filter(row => row.source === 'SERVICE' && row.phone.replace(/\\D/g, '') === phone && row.message?.startsWith('[WhatsApp booking]') && row.message.includes(marker));", "  pm.expect(matches.length).to.be.greaterThan(0);", "  pm.expect(matches[0].reference).to.be.a('string').and.not.empty;", "});"] } }]
+    }
+  ]
+}

@@ -91,6 +91,57 @@ class ServiceVerificationFlowTest {
         assertEquals("COMPLETED",saved.get("status").asText());assertEquals(1,saved.get("requiredCompleted").asInt());assertEquals(item,saved.get("responses").get(0).get("itemId").asLong());
     }
 
+    @Test void criticalFailureRequiresPhotoAndAdminReviewBeforeCompletion() throws Exception {
+        Fixture f = fixture(); assign(f);
+        long template = call(post("/api/v1/admin/checklist-templates"), f.admin(),
+                Map.of("name", "Critical safety review", "active", true, "serviceTypes", List.of("BREAKDOWN")), 200).get("id").asLong();
+        long item = call(post("/api/v1/admin/checklist-templates/" + template + "/items"), f.admin(),
+                Map.of("label", "Door safety", "required", true, "critical", true, "inputType", "CHECKBOX"), 200).get("id").asLong();
+        String path = "/api/v1/technician/me/jobs/" + f.requestId() + "/checklist";
+        assertTrue(call(get(path), f.technician(), null, 200).at("/items/0/critical").asBoolean());
+        call(put(path + "/responses"), f.technician(), Map.of("responses", List.of(Map.of("itemId", item, "outcome", "FAIL", "valueText", "Door lock failed"))), 400);
+        call(put(path + "/responses"), f.technician(), Map.of("responses", List.of(Map.of("itemId", item, "outcome", "NOT_APPLICABLE"))), 400);
+        MockMultipartFile image = new MockMultipartFile("file", "failure.png", "image/png", new byte[]{(byte)0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+        long evidence = json.readTree(mvc.perform(multipart("/api/v1/service-requests/" + f.requestId() + "/attachments").file(image)
+                .header("Authorization", "Bearer " + jwt.issue(f.technician())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).at("/data/id").asLong();
+        JsonNode failed = call(put(path + "/responses"), f.technician(), Map.of("responses", List.of(Map.of("itemId", item, "outcome", "FAIL", "valueText", "Door lock failed", "evidenceAttachmentId", evidence))), 200);
+        assertEquals("ESCALATED", failed.get("status").asText());
+        assertEquals(evidence, failed.at("/responses/0/evidenceAttachmentId").asLong());
+        call(post("/api/v1/admin/checklists/" + f.requestId() + "/critical-failure/clear"), f.admin(), Map.of("reason", "Reviewed"), 409);
+        call(put(path + "/responses"), f.technician(), Map.of("responses", List.of(Map.of("itemId", item, "outcome", "PASS"))), 200);
+        assertEquals("ESCALATED", call(get(path), f.technician(), null, 200).get("status").asText());
+        String clear = "/api/v1/admin/checklists/" + f.requestId() + "/critical-failure/clear";
+        call(post(clear), f.customer(), Map.of("reason", "Reviewed"), 403);
+        JsonNode reviewed = call(post(clear), f.admin(), Map.of("reason", "Door lock retested"), 200);
+        assertEquals("COMPLETED", reviewed.get("status").asText());
+        assertEquals("Door lock retested", reviewed.get("criticalFailureClearReason").asText());
+        assertEquals("FAIL", reviewed.at("/history/0/outcome").asText());
+        assertEquals(evidence, reviewed.at("/history/0/evidenceAttachmentId").asLong());
+        assertEquals("PASS", reviewed.at("/history/1/outcome").asText());
+    }
+
+    @Test void unregisteredEmergencyIntakeRequiresAdminLiftVerificationBeforeAssignment() throws Exception {
+        Fixture f = fixture();
+        Map<String,Object> intake = Map.of("recipientName", "Site contact", "recipientPhone", "9876543210",
+                "siteAddress", "Tower B, Main Road", "title", "Lift stuck", "description", "Lift is not moving",
+                "serviceType", "EMERGENCY", "priority", "LOW", "submissionKey", "unregistered-emergency-001");
+        call(post("/api/v1/service-requests"), f.customer(), Map.of("title", "Lift stuck", "description", "Lift is not moving", "serviceType", "EMERGENCY"), 400);
+        JsonNode created = call(post("/api/v1/service-requests/unregistered"), f.customer(), intake, 200);
+        long id = created.at("/request/id").asLong();
+        assertTrue(created.at("/request/liftId").isNull());
+        assertEquals("HIGH", created.at("/request/priority").asText());
+        assertEquals("Site contact", created.at("/request/recipientName").asText());
+        assertEquals(id, call(post("/api/v1/service-requests/unregistered"), f.customer(), intake, 200).at("/request/id").asLong());
+        call(post("/api/v1/service-requests/" + id + "/assignments"), f.admin(), Map.of("technicianProfileId", f.technicianId()), 409);
+        String link = "/api/v1/admin/service-requests/" + id + "/lift";
+        call(put(link), f.customer(), Map.of("liftId", f.liftId()), 403);
+        Fixture otherOwner = fixture();
+        call(put(link), f.admin(), Map.of("liftId", otherOwner.liftId()), 403);
+        assertEquals(f.liftId(), call(put(link), f.admin(), Map.of("liftId", f.liftId()), 200).at("/request/liftId").asLong());
+        call(post("/api/v1/service-requests/" + id + "/assignments"), f.admin(), Map.of("technicianProfileId", f.technicianId()), 200);
+    }
+
     @Test void concurrentChecklistInitializationReturnsOneCommittedChecklistToBothCallers() throws Exception {
         Fixture f=fixture(); assign(f);
         long template=call(post("/api/v1/admin/checklist-templates"),f.admin(),Map.of("name","Concurrent checks","active",true,"serviceTypes",List.of("BREAKDOWN")),200).get("id").asLong();
