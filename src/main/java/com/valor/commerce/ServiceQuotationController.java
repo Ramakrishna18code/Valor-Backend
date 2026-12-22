@@ -61,6 +61,8 @@ class ServiceQuotationController {
     }
     @PostMapping("/admin/service-requests/{serviceRequestId}/quotation-drafts")
     ApiResponse<View> draft(@PathVariable Long serviceRequestId,@Valid @RequestBody Create input){return ApiResponse.success("Quotation draft",service.draft(serviceRequestId,input),200);}
+    @PostMapping("/admin/service-requests/{serviceRequestId}/quotation-drafts/import-inspection-package")
+    ApiResponse<View> importInspectionPackage(@PathVariable Long serviceRequestId){return ApiResponse.success("Inspection package imported into quotation draft",service.importInspectionPackage(serviceRequestId),200);}
     @PostMapping("/admin/quotations/{id}/revisions")
     ApiResponse<View> revise(@PathVariable Long id,@Valid @RequestBody Revision input){return ApiResponse.success("Quotation revision draft",service.revise(id,input),200);}
     @PostMapping("/admin/quotations/{id}/release")

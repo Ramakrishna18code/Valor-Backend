@@ -84,7 +84,7 @@ final class ServiceQuotationDtos {
             LocalDateTime updatedAt,
             int versionNumber,Long supersedesQuotationId,String revisionKind,String releaseStatus,String revisionReason,String approvedTermsHash,
             BigDecimal listedSubtotal, BigDecimal coveredAmount, BigDecimal payableSubtotal, BigDecimal payableTotal,
-            String financialStatus, List<GroupView> groups
+            String financialStatus, List<GroupView> groups, Long inspectionPackageId, Integer inspectionPackageVersion
     ) {
         View(Long id,String quotationNumber,Long serviceRequestId,String serviceName,String pricingCode,String description,
              BigDecimal subtotal,BigDecimal taxAmount,BigDecimal totalAmount,String currency,ServiceQuotationStatus status,
@@ -94,7 +94,7 @@ final class ServiceQuotationDtos {
             this(id,quotationNumber,serviceRequestId,serviceName,pricingCode,description,subtotal,taxAmount,totalAmount,currency,status,
                     validUntil,respondedAt,invoiceId,items,createdAt,updatedAt,versionNumber,supersedesQuotationId,revisionKind,
                     releaseStatus,revisionReason,approvedTermsHash,subtotal,BigDecimal.ZERO,subtotal,totalAmount,
-                    totalAmount.signum()==0?"COVERED_ONLY":"CUSTOMER_PAYABLE",List.of());
+                    totalAmount.signum()==0?"COVERED_ONLY":"CUSTOMER_PAYABLE",List.of(),null,null);
         }
     }
 }

@@ -162,6 +162,19 @@ public class WorkflowService {
         return assignAs(id, input, actor);
     }
 
+    public Detail priority(Long id, PriorityRequest input) {
+        User actor = identities.actor();
+        admin(actor);
+        ServiceRequest request = locked(id);
+        RequestPriority previous = request.getPriority();
+        if (previous == input.priority()) return detail(request, actor);
+        request.setPriority(input.priority());
+        requests.flush();
+        audit.record("SERVICE_REQUEST_PRIORITY", "SERVICE_REQUEST", request.getId(), "Changed service request priority",
+                "priority=" + previous, "priority=" + request.getPriority(), "SUCCESS");
+        return detail(request, actor);
+    }
+
     private Detail assignAs(Long id, AssignRequest input, User actor) {
         ServiceRequest request = locked(id); nonterminal(request);
         Set<String> overrides = input.overrides() == null ? Set.of() : Set.copyOf(input.overrides());

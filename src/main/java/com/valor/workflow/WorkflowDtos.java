@@ -29,6 +29,7 @@ public final class WorkflowDtos {
     public record StatusRequest(@NotNull RequestStatus toStatus, @Size(max = 2000) String notes,
             @DecimalMin("-90.0") @DecimalMax("90.0") java.math.BigDecimal startLatitude,
             @DecimalMin("-180.0") @DecimalMax("180.0") java.math.BigDecimal startLongitude) implements StrictWrite {}
+    public record PriorityRequest(@NotNull RequestPriority priority) implements StrictWrite {}
     public record ReportRequest(@NotBlank String diagnosis, @NotBlank String workPerformed,
             @NotBlank String testingResult, String completionNotes) implements StrictWrite {}
 

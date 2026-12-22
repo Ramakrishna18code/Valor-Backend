@@ -38,6 +38,8 @@ class ServiceQuotation {
     @Column(name="released_at") private LocalDateTime releasedAt;
     @Column(name="revision_reason",length=1000) private String revisionReason;
     @Column(name="approved_terms_hash",length=64) private String approvedTermsHash;
+    @Column(name="inspection_package_id") private Long inspectionPackageId;
+    @Column(name="inspection_package_version") private Integer inspectionPackageVersion;
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

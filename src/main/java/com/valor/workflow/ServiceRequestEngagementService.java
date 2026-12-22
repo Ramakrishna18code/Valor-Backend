@@ -39,7 +39,7 @@ class ServiceRequestEngagementService {
         return attachments.findByRequestIdOrderByCreatedAtAscIdAsc(request.getId()).stream().map(this::view).toList();
     }
 
-    AttachmentView upload(Long requestId, MultipartFile file) {
+    public AttachmentView upload(Long requestId, MultipartFile file) {
         User actor = identities.actor();
         ServiceRequest request = authorizedRead(requestId, actor);
         validateRequestAttachmentWrite(request, actor);
@@ -69,7 +69,7 @@ class ServiceRequestEngagementService {
         return new Download(row.getOriginalFilename(), row.getContentType(), row.getFileSize(), storage.load(row.getStorageKey()));
     }
 
-    void delete(Long requestId, Long attachmentId) {
+    public void delete(Long requestId, Long attachmentId) {
         User actor = identities.actor();
         ServiceRequest request = authorizedRead(requestId, actor);
         validateRequestAttachmentWrite(request, actor);

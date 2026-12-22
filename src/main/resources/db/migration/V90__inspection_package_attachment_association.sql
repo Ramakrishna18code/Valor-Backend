@@ -1,0 +1,3 @@
+ALTER TABLE service_request_attachments ADD COLUMN inspection_package_id BIGINT NULL;
+ALTER TABLE service_request_attachments ADD CONSTRAINT fk_request_attachment_inspection_package FOREIGN KEY (inspection_package_id) REFERENCES inspection_packages(id) ON DELETE RESTRICT;
+CREATE INDEX idx_request_attachment_inspection_package ON service_request_attachments(inspection_package_id, created_at);

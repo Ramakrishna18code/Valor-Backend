@@ -24,4 +24,7 @@ public class ServiceRequestAttachment extends AssetRecord {
     private Long fileSize;
     @Column(name = "storage_key", nullable = false, unique = true, length = 500)
     private String storageKey;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "inspection_package_id")
+    private InspectionPackage inspectionPackage;
 }

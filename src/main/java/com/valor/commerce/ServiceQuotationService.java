@@ -9,6 +9,8 @@ import com.valor.response.ApiResponse;
 import com.valor.workflow.ServiceRequest;
 import com.valor.workflow.RequestStatus;
 import com.valor.workflow.AssignmentStatus;
+import com.valor.workflow.InspectionPackageService;
+import com.valor.workflow.InspectionPackageDtos;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -21,6 +23,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import static com.valor.commerce.ServiceQuotationDtos.*;
 
@@ -36,10 +39,12 @@ class ServiceQuotationService {
     private final InvoiceRepository invoices;
     private final PricingCatalogue catalogue;
     private final AuditService audit;
+    private final InspectionPackageService inspectionPackages;
 
+    @Autowired
     ServiceQuotationService(AssetIdentityAccess identities, ServiceQuotationRepository quotations,
             QuotationServiceRequestRepository requests, CommerceAssignmentRepository assignments, InvoiceRepository invoices,
-            PricingCatalogue catalogue, AuditService audit) {
+            PricingCatalogue catalogue, AuditService audit, InspectionPackageService inspectionPackages) {
         this.identities = identities;
         this.quotations = quotations;
         this.requests = requests;
@@ -47,7 +52,46 @@ class ServiceQuotationService {
         this.invoices = invoices;
         this.catalogue = catalogue;
         this.audit = audit;
+        this.inspectionPackages = inspectionPackages;
     }
+    ServiceQuotationService(AssetIdentityAccess identities, ServiceQuotationRepository quotations,
+            QuotationServiceRequestRepository requests, CommerceAssignmentRepository assignments, InvoiceRepository invoices,
+            PricingCatalogue catalogue, AuditService audit) {
+        this(identities, quotations, requests, assignments, invoices, catalogue, audit, null);
+    }
+
+    View importInspectionPackage(Long serviceRequestId) {
+        identities.requireAdmin();
+        if (inspectionPackages == null) throw new CommerceException(503, "Inspection package import is unavailable");
+        InspectionPackageDtos.View pkg = inspectionPackages.adminView(serviceRequestId);
+        if (!"SUBMITTED".equals(String.valueOf(pkg.state()))) throw new CommerceException(409, "A submitted inspection package is required");
+        var existing = quotations.findFirstByServiceRequestIdAndInspectionPackageIdAndReleaseStatus(serviceRequestId, pkg.id(), "DRAFT");
+        if (existing.isPresent()) return view(existing.get());
+        var work = pkg.additionalWork();
+        java.util.List<LineItemCreate> lines = new java.util.ArrayList<>();
+        if (work != null) {
+            var candidates = work.isArray() ? work : work.path("items");
+            if (candidates.isArray()) for (var node : candidates) {
+                String code = firstText(node, "pricingCode", "serviceItemCode", "itemCode", "catalogueCode");
+                if (code == null) continue;
+                var item = catalogue.findByCode(code).orElse(null);
+                if (item == null || !catalogue.approvedForFinancialUse(item) || !"PER_JOB".equals(item.billingUnit()))
+                    throw new CommerceException(400, "Inspection package contains an unavailable catalogue item: " + code);
+                int quantity = node.path("quantity").isInt() ? node.path("quantity").asInt() : 1;
+                if (quantity < 1 || quantity > 1000) throw new CommerceException(400, "Inspection catalogue quantity is invalid");
+                lines.add(new LineItemCreate(code, node.path("description").asText(item.name()), quantity, null, "LABOUR", "CATALOGUE", node.path("category").asText(null), node.path("subcategory").asText(null), lines.size()));
+            }
+        }
+        if (lines.isEmpty()) throw new CommerceException(409, "No approved catalogue service items were submitted for import; review the package before adding an authorized quotation line");
+        View created = createQuotation(serviceRequestId, new Create(null, "Imported from inspection package v" + pkg.versionNumber(), null, BigDecimal.ZERO, "INR", null, lines), null, true);
+        ServiceQuotation row = quotations.findById(created.id()).orElseThrow();
+        row.setInspectionPackageId(pkg.id()); row.setInspectionPackageVersion(pkg.versionNumber());
+        quotations.saveAndFlush(row);
+        audit.record("SERVICE_QUOTATION_INSPECTION_IMPORT", "SERVICE_QUOTATION", row.getId(), "Imported inspection package=" + pkg.id() + " version=" + pkg.versionNumber());
+        return view(row);
+    }
+
+    private String firstText(com.fasterxml.jackson.databind.JsonNode node, String... names) { for (String name : names) { var value = node.get(name); if (value != null && value.isTextual() && !value.asText().isBlank()) return value.asText().trim(); } return null; }
 
     @Transactional(readOnly = true)
     CommerceDtos.PageView<View> customerQuotations(Pageable pageable) {
@@ -533,6 +577,6 @@ class ServiceQuotationService {
                 row.getRespondedAt(), row.getInvoice() == null ? null : row.getInvoice().getId(), items,
                 row.getCreatedAt(), row.getUpdatedAt(),row.getVersionNumber(),row.getSupersedesQuotationId(),row.getRevisionKind(),row.getReleaseStatus(),row.getRevisionReason(),row.getApprovedTermsHash(),
                 row.getListedSubtotal()==null?row.getSubtotal():row.getListedSubtotal(),row.getCoveredAmount()==null?BigDecimal.ZERO:row.getCoveredAmount(),
-                row.getPayableSubtotal()==null?row.getSubtotal():row.getPayableSubtotal(),payableTotal(row),row.getFinancialStatus()==null?"CUSTOMER_PAYABLE":row.getFinancialStatus(),groups);
+                row.getPayableSubtotal()==null?row.getSubtotal():row.getPayableSubtotal(),payableTotal(row),row.getFinancialStatus()==null?"CUSTOMER_PAYABLE":row.getFinancialStatus(),groups,row.getInspectionPackageId(),row.getInspectionPackageVersion());
     }
 }

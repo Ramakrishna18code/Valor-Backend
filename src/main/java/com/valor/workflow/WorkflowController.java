@@ -43,6 +43,9 @@ class WorkflowController {
     @Operation(operationId="serviceRequestStatus")
     @PostMapping("/service-requests/{id}/status")
     ApiResponse<Detail> status(@PathVariable Long id, @Valid @RequestBody StatusRequest input) { return ok(service.status(id, input)); }
+    @Operation(operationId="adminServiceRequestPriority")
+    @PutMapping("/admin/service-requests/{id}/priority")
+    ApiResponse<Detail> priority(@PathVariable Long id, @Valid @RequestBody PriorityRequest input) { return ok(service.priority(id, input)); }
     @Operation(operationId="serviceRequestJobs")
     @GetMapping("/technician/me/jobs")
     ApiResponse<PageView<RequestView>> jobs(@RequestParam(required = false) RequestStatus status,
