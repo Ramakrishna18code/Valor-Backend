@@ -74,11 +74,16 @@ public class InspectionPackageService {
         return new InspectionPackageDtos.SubmitResult(view(saved), false);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     InspectionPackageDtos.View technicianView(Long requestId) {
         TechnicianProfile technician = profiles.technician(identities.actor());
         requireAssignment(requestId, technician);
-        return view(packages.findFirstByRequestIdAndActiveTrue(requestId).orElseThrow(() -> new WorkflowException(404, "Inspection package not found")));
+        InspectionPackage row = packages.findFirstByRequestIdAndActiveTrue(requestId).orElseGet(() -> {
+            ServiceRequest request = requests.findById(requestId)
+                    .orElseThrow(() -> new WorkflowException(404, "Service request not found"));
+            return packages.save(newPackage(request, technician));
+        });
+        return view(row);
     }
 
     @Transactional(readOnly = true)

@@ -31,6 +31,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.dao.DataIntegrityViolationException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -109,6 +110,19 @@ class CommerceService {
         return page(rows.map(this::view));
     }
     PaymentView payment(Long id) { return view(authorized(payments.findById(id).orElseThrow(() -> missing("Payment")))); }
+
+    PaymentView cancelUnfinishedCustomerPayment(Long paymentId) {
+        User actor = identities.actor();
+        if (actor.getRole() != Role.CUSTOMER) throw denied();
+        PaymentRecord payment = payments.lockById(paymentId).orElseThrow(() -> missing("Payment"));
+        if (payment.getCustomer() == null || !payment.getCustomer().getUser().getId().equals(actor.getId())) throw denied();
+        if (payment.getStatus() == PaymentStatus.PROCESSING && payment.getRazorpayPaymentId() == null) {
+            payment.setStatus(PaymentStatus.CANCELLED);
+            payment.setFailureReason("Customer left checkout before completing payment");
+            failAmcPurchaseAfterPaymentFailure(payment);
+        }
+        return view(payment);
+    }
     WalletView wallet() {
         CustomerProfile owner = customer(identities.actor());
         WalletAccount account = walletAccount(owner);
@@ -408,8 +422,10 @@ class CommerceService {
             }
             if (previousPayment.getStatus() == PaymentStatus.PROCESSING) {
                 if (!previous.getPlanCode().equals(plan.code())) throw new CommerceException(409, "An AMC payment is already processing for this lift. Check its status before changing plans.");
-                if (previousPayment.getRazorpayOrderId() == null) throw new CommerceException(409, "A previous Razorpay order attempt has an uncertain outcome and must be reviewed before retrying");
-                return amcPurchaseCheckoutView(previous, previousPayment);
+                if (previousPayment.getRazorpayPaymentId() != null) return amcPurchaseCheckoutView(previous, previousPayment);
+                previousPayment.setStatus(PaymentStatus.CANCELLED);
+                previousPayment.setFailureReason("Previous checkout was abandoned before payment completion");
+                previous.setStatus(AmcPurchaseStatus.FAILED);
             }
             previous.setStatus(AmcPurchaseStatus.FAILED);
         }
@@ -437,7 +453,11 @@ class CommerceService {
             if (isDefinitiveOrderFailure(ex)) {
                 payment.setStatus(PaymentStatus.FAILED); payment.setFailureReason(clean(ex.getMessage(), 500));
                 purchase.setStatus(AmcPurchaseStatus.FAILED);
-                throw ex;
+                throw new CommerceException(502, "Razorpay rejected the AMC payment order. Verify the test key and secret, then try again.");
+            }
+            if (ex instanceof RestClientResponseException gatewayFailure) {
+                payment.setFailureReason("Razorpay order request failed with HTTP " + gatewayFailure.getStatusCode().value());
+                throw new CommerceException(502, "Razorpay could not create the AMC payment order. Check the test credentials and try again.");
             }
             payment.setFailureReason("Razorpay order creation outcome is unknown; manual review is required");
             throw new CommerceException(503, "Razorpay order creation outcome is uncertain; retry is blocked until reviewed");

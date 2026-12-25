@@ -36,7 +36,7 @@ class ArrivalOtpService {
         otp.otpHash = encoder.encode(code); otp.expiresAt = LocalDateTime.now(clock).plusMinutes(10);
         otp.customerVisibleCode = code; otp.customerVisibleUntil = otp.expiresAt;
         otps.saveAndFlush(otp);
-        notifications.createSystem(request.getCustomer().getUser().getId(), "Start-work code ready",
+        notifications.createOtpSystem(request.getCustomer().getUser().getId(), "Start-work code ready",
             "A start-work code is ready for request #" + request.getId() + ". Retrieve it in the app after the technician reaches your site. Valid for 10 minutes.");
         return state(otp, false);
     }

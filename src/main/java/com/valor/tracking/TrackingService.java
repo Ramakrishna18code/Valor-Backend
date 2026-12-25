@@ -123,7 +123,17 @@ class TrackingService {
         var building = request.getLift().getBuilding();
         if (stale) return new RouteView(false, null, null, "STALE_LOCATION", java.util.List.of());
         if (building.getLatitude() == null || building.getLongitude() == null) return new RouteView(false, null, null, "SITE_LOCATION_UNAVAILABLE", java.util.List.of());
-        RouteResult result = routing.route(new RoutePoint(row.getLatitude(), row.getLongitude()), new RoutePoint(building.getLatitude(), building.getLongitude()));
+        RoutePoint origin = new RoutePoint(row.getLatitude(), row.getLongitude());
+        RoutePoint destination = new RoutePoint(building.getLatitude(), building.getLongitude());
+        RouteResult result = routing.route(origin, destination);
+        if (!result.available()) {
+            // Keep ETA and distance useful when no paid road-routing provider is configured.
+            // This is a straight-line estimate, clearly labelled for the client.
+            int distanceMeters = (int) Math.round(distanceMeters(origin.latitude(), origin.longitude(), destination.latitude(), destination.longitude()));
+            int durationSeconds = Math.max(60, (int) Math.ceil(distanceMeters / (30.0 * 1000.0 / 3600.0)));
+            result = new RouteResult(true, distanceMeters, durationSeconds, "STRAIGHT_LINE_ESTIMATE",
+                    java.util.List.of(origin, destination));
+        }
         return new RouteView(result.available(), result.distanceMeters(), result.durationSeconds(), result.providerState(),
                 result.polyline().stream().map(p -> new RoutePointView(p.latitude(), p.longitude())).toList());
     }

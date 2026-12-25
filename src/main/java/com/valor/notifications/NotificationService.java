@@ -53,6 +53,31 @@ public class NotificationService {
         return createSystemOnce(recipientUserId, null, title, message);
     }
 
+    /** Keep one current in-app history row for each customer OTP type. */
+    public View createOtpSystem(Long recipientUserId, String title, String message) {
+        return idempotentWrite.execute(status -> {
+            var copies = notifications.findOtpHistoryCopies(recipientUserId, title);
+            var notification = copies.isEmpty() ? null : copies.get(0);
+            if (copies.size() > 1) notifications.deleteAll(copies.subList(1, copies.size()));
+            if (notification == null) {
+                var recipient = recipients.findById(recipientUserId)
+                        .orElseThrow(() -> new NotificationException(404, "We could not find the notification recipient."));
+                notification = new Notification();
+                notification.setRecipient(recipient);
+                notification.setTitle(title);
+                notification.setChannel(NotificationChannel.IN_APP);
+            }
+            notification.setMessage(message);
+            notification.setStatus(NotificationStatus.PENDING);
+            notification.setReadAt(null);
+            notification.setSentAt(null);
+            notification.setEventKey(null);
+            notifications.save(notification);
+            notifications.flush();
+            return view(notification);
+        });
+    }
+
     public View createSystemOnce(Long recipientUserId, String eventKey, String title, String message) {
         String normalizedEventKey = eventKey == null || eventKey.isBlank() ? null : eventKey.trim();
         if (normalizedEventKey != null) {

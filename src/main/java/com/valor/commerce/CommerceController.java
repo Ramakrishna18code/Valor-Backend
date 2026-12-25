@@ -31,6 +31,8 @@ class CommerceController {
     ApiResponse<PaymentView> createPayment(@Valid @RequestBody PaymentCreate input) { return ok(service.createPayment(input)); }
     @GetMapping("/payments/{id}")
     ApiResponse<PaymentView> payment(@PathVariable Long id) { return ok(service.payment(id)); }
+    @PostMapping("/payments/{id}/cancel-unfinished")
+    ApiResponse<PaymentView> cancelUnfinishedPayment(@PathVariable Long id) { return ok(service.cancelUnfinishedCustomerPayment(id)); }
     @PutMapping("/payments/{id}/status")
     ApiResponse<PaymentView> paymentStatus(@PathVariable Long id, @Valid @RequestBody PaymentStatusUpdate input) { return ok(service.updatePaymentStatus(id, input)); }
     @PostMapping("/payments/razorpay/checkout")

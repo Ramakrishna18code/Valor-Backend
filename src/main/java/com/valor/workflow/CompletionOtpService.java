@@ -33,7 +33,7 @@ class CompletionOtpService {
         otp.otpHash = encoder.encode(code); otp.expiresAt = LocalDateTime.now(clock).plusMinutes(10);
         otp.customerVisibleCode = code; otp.customerVisibleUntil = otp.expiresAt;
         otps.saveAndFlush(otp);
-        notifications.createSystem(request.getCustomer().getUser().getId(), "Completion code ready",
+        notifications.createOtpSystem(request.getCustomer().getUser().getId(), "Completion code ready",
             "A completion code is ready for request #" + request.getId() + ". Retrieve it in the app after the work is finished. Valid for 10 minutes.");
         return state(otp, false);
     }
